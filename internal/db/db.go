@@ -8,8 +8,10 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/sqlite"
@@ -30,23 +32,19 @@ func Open(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to create database directory: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", path)
+	dsn, err := dataSourceName(path)
+	if err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec("PRAGMA foreign_keys = ON;"); err != nil {
-		return nil, fmt.Errorf("failed to enable foreign keys: %w", err)
-	}
-
 	if _, err := db.Exec("PRAGMA journal_mode=WAL;"); err != nil {
 		return nil, fmt.Errorf("failed to enable WAL mode: %w", err)
-	}
-
-	if _, err := db.Exec("PRAGMA busy_timeout = 5000;"); err != nil {
-		return nil, fmt.Errorf("failed to set busy timeout: %w", err)
 	}
 
 	if _, err := db.Exec("PRAGMA synchronous=NORMAL;"); err != nil {
@@ -62,6 +60,28 @@ func Open(path string) (*sql.DB, error) {
 	}
 
 	return db, nil
+}
+
+// dataSourceName returns path as a file URI with the connection options. The path
+// is escaped, so that a "?" in it is not read as the start of the options.
+func dataSourceName(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve database path: %w", err)
+	}
+	abs = filepath.ToSlash(abs)
+	if !strings.HasPrefix(abs, "/") {
+		abs = "/" + abs // Windows drive letter
+	}
+
+	uri := url.URL{
+		Scheme: "file",
+		Path:   abs,
+		// Set per connection. Immediate transactions make parallel writers wait
+		// for the lock instead of failing with SQLITE_BUSY.
+		RawQuery: "_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)",
+	}
+	return uri.String(), nil
 }
 
 func runMigrations(db *sql.DB) error {

@@ -1,0 +1,126 @@
+// Copyright 2026 Jimmy Ma
+// SPDX-License-Identifier: MIT
+
+package types
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// FindingID identifies a finding within a task, such as B1 or N3.
+type FindingID string
+
+// Parse splits an ID into its kind and sequence number.
+func (id FindingID) Parse() (FindingKind, int, error) {
+	s := strings.ToUpper(strings.TrimSpace(string(id)))
+	if len(s) >= 2 {
+		for kind, prefix := range findingPrefixes {
+			if s[:1] != prefix {
+				continue
+			}
+			if seq, err := strconv.Atoi(s[1:]); err == nil && seq > 0 {
+				return kind, seq, nil
+			}
+		}
+	}
+	return "", 0, fmt.Errorf("invalid finding id: %q", id)
+}
+
+type FindingKind string
+
+const (
+	FindingKindBlocker    FindingKind = "blocker"
+	FindingKindSuggestion FindingKind = "suggestion"
+	FindingKindNit        FindingKind = "nit"
+	FindingKindQuestion   FindingKind = "question"
+)
+
+var findingPrefixes = map[FindingKind]string{
+	FindingKindBlocker:    "B",
+	FindingKindSuggestion: "S",
+	FindingKindNit:        "N",
+	FindingKindQuestion:   "Q",
+}
+
+// ID returns the finding ID for the given sequence number of this kind.
+func (k FindingKind) ID(seq int) FindingID {
+	return FindingID(findingPrefixes[k] + strconv.Itoa(seq))
+}
+
+func ParseFindingKind(s string) (FindingKind, error) {
+	kind := FindingKind(strings.ToLower(strings.TrimSpace(s)))
+	if _, ok := findingPrefixes[kind]; !ok {
+		return "", fmt.Errorf("invalid finding kind: %q (blocker, suggestion, nit, question)", s)
+	}
+	return kind, nil
+}
+
+type Role string
+
+const (
+	RoleCoder    Role = "coder"
+	RoleReviewer Role = "reviewer"
+)
+
+func ParseRole(s string) (Role, error) {
+	switch role := Role(strings.ToLower(strings.TrimSpace(s))); role {
+	case RoleCoder, RoleReviewer:
+		return role, nil
+	default:
+		return "", fmt.Errorf("invalid role: %q (coder, reviewer)", s)
+	}
+}
+
+type FindingState string
+
+const (
+	FindingStateOpen     FindingState = "open"
+	FindingStateFixed    FindingState = "fixed"
+	FindingStateDeclined FindingState = "declined"
+	FindingStateClosed   FindingState = "closed"
+)
+
+func ParseFindingState(s string) (FindingState, error) {
+	switch state := FindingState(strings.ToLower(strings.TrimSpace(s))); state {
+	case FindingStateOpen, FindingStateFixed, FindingStateDeclined, FindingStateClosed:
+		return state, nil
+	default:
+		return "", fmt.Errorf("invalid finding state: %q (open, fixed, declined, closed)", s)
+	}
+}
+
+type FindingResolution string
+
+const (
+	FindingResolutionFixed     FindingResolution = "fixed"
+	FindingResolutionDeclined  FindingResolution = "declined"
+	FindingResolutionWithdrawn FindingResolution = "withdrawn"
+)
+
+type Finding struct {
+	ID           FindingID         `json:"id"`
+	TaskID       TaskID            `json:"taskId"`
+	Kind         FindingKind       `json:"kind"`
+	Owner        Role              `json:"owner"`
+	Assignee     Role              `json:"assignee"` // fixes or declines it
+	FromUser     bool              `json:"fromUser"`
+	Location     string            `json:"where"`
+	What         string            `json:"what"`
+	State        FindingState      `json:"state"`
+	Resolution   FindingResolution `json:"resolution,omitempty"`
+	OwnerNote    string            `json:"ownerNote,omitempty"`
+	AssigneeNote string            `json:"assigneeNote,omitempty"`
+	UserQuestion string            `json:"userQuestion,omitempty"`
+	UserAnswer   string            `json:"userAnswer,omitempty"`
+	AnsweredBy   Role              `json:"answeredBy,omitempty"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
+}
+
+// NeedsUser reports whether a question to the user is waiting for an answer.
+func (f Finding) NeedsUser() bool {
+	return f.UserQuestion != "" && f.UserAnswer == ""
+}

@@ -151,6 +151,8 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task to remove")),
 	), removeTaskHandler(taskStore))
 
+	addFindingTools(s, db.NewFindingStore(database))
+
 	return s, nil
 }
 
@@ -237,32 +239,22 @@ func addTaskHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) func
 
 func updateTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		tID := int64(args["taskId"].(float64))
-		current, err := taskStore.Get(types.TaskID(tID))
+		taskID, err := request.RequireFloat("taskId")
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		tID := types.TaskID(taskID)
 
-		name := current.Name
-		if val, ok := args["name"].(string); ok {
-			name = val
-		}
-		desc := current.Description
-		if val, ok := args["description"].(string); ok {
-			desc = val
-		}
-		tType := current.Type
-		if val, ok := args["type"].(string); ok {
-			tType = types.TaskType(val)
-		}
-		status := current.Status
-		if val, ok := args["status"].(string); ok {
-			status = types.TaskStatus(val)
+		// Write only the given fields, so parallel updates don't undo each other.
+		args := request.GetArguments()
+		updates := map[string]any{}
+		for _, field := range []string{"name", "description", "type", "status"} {
+			if val, ok := args[field].(string); ok {
+				updates[field] = val
+			}
 		}
 
-		_, err = taskStore.Update(types.TaskID(tID), name, desc, tType, status)
-		if err != nil {
+		if _, err := taskStore.Patch(tID, updates); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 

@@ -43,3 +43,7 @@ This document describes the architecture of `whackamole`.
 - **Testability**:
     - Stores are tested using a dedicated test suite (`testify/suite`) with temporary database files.
     - CLI commands are tested by capturing `Stdout` and injecting temporary database paths.
+
+## Review Findings
+
+Agent review findings live in the `findings` table, attached to a task. `FindingStore` enforces who may change what; agents use the `add_finding`, `list_findings` and `update_finding` MCP tools, and users read them with `whack agent findings <taskId>`. A task with unclosed findings cannot be deleted. See [agent-crew.md](agent-crew.md).

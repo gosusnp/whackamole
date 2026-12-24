@@ -239,6 +239,9 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 
 	var projectID int64
 	err = tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", id).Scan(&projectID)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("task not found: %d", id)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project id: %w", err)
 	}
@@ -280,6 +283,16 @@ func (s *TaskStore) Delete(id types.TaskID) error {
 		return fmt.Errorf("failed to get project id: %w", err)
 	}
 
+	var unclosed int
+	err = tx.QueryRow("SELECT COUNT(*) FROM findings WHERE task_id = ? AND state != ?",
+		id, types.FindingStateClosed).Scan(&unclosed)
+	if err != nil {
+		return fmt.Errorf("failed to count findings: %w", err)
+	}
+	if unclosed > 0 {
+		return fmt.Errorf("cannot delete task %d: %d finding(s) not closed", id, unclosed)
+	}
+
 	_, err = tx.Exec("DELETE FROM tasks WHERE id = ?", id)
 	if err != nil {
 		return fmt.Errorf("failed to delete task: %w", err)
@@ -303,9 +316,10 @@ func (s *TaskStore) DeleteCompleted(projectID types.ProjectID) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Find all tasks that are completed or closed
-	rows, err := tx.Query("SELECT id FROM tasks WHERE project_id = ? AND status IN (?, ?)",
-		projectID, types.TaskStatusCompleted, types.TaskStatusClosed)
+	// Find all completed or closed tasks, keeping those with unclosed findings
+	rows, err := tx.Query(`SELECT id FROM tasks WHERE project_id = ? AND status IN (?, ?)
+		AND NOT EXISTS (SELECT 1 FROM findings WHERE findings.task_id = tasks.id AND findings.state != ?)`,
+		projectID, types.TaskStatusCompleted, types.TaskStatusClosed, types.FindingStateClosed)
 	if err != nil {
 		return fmt.Errorf("failed to find completed tasks: %w", err)
 	}
@@ -330,15 +344,11 @@ func (s *TaskStore) DeleteCompleted(projectID types.ProjectID) error {
 		return nil
 	}
 
-	// Delete them
-	_, err = tx.Exec("DELETE FROM tasks WHERE project_id = ? AND status IN (?, ?)",
-		projectID, types.TaskStatusCompleted, types.TaskStatusClosed)
-	if err != nil {
-		return fmt.Errorf("failed to delete completed tasks: %w", err)
-	}
-
-	// Add to history
+	// Delete them and add to history
 	for _, id := range ids {
+		if _, err := tx.Exec("DELETE FROM tasks WHERE id = ?", id); err != nil {
+			return fmt.Errorf("failed to delete task %d: %w", id, err)
+		}
 		if err := s.history.AddUpdateTx(tx, "task", id, int64(projectID), "delete"); err != nil {
 			return fmt.Errorf("failed to add history for task %d: %w", id, err)
 		}
