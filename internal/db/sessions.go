@@ -1,0 +1,169 @@
+// Copyright 2026 Jimmy Ma
+// SPDX-License-Identifier: MIT
+
+package db
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/gosusnp/whackamole/internal/types"
+)
+
+const sessionColumns = "task_id, role, session_id, session_name, cwd, created_at, updated_at"
+
+type SessionStore struct {
+	db *sql.DB
+}
+
+func NewSessionStore(db *sql.DB) *SessionStore {
+	return &SessionStore{db: db}
+}
+
+// Register records sessionID as holding role on a task. A role held by another
+// session is refused until the user releases it. A session holds at most one
+// role per task.
+func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID types.SessionID, cwd string) (*types.Session, error) {
+	role, err := types.ParseRole(string(role))
+	if err != nil {
+		return nil, err
+	}
+	sessionID = types.SessionID(strings.TrimSpace(string(sessionID)))
+	if sessionID == "" {
+		return nil, fmt.Errorf("session id cannot be empty")
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var projectKey types.ProjectKey
+	err = tx.QueryRow("SELECT projects.key FROM tasks JOIN projects ON projects.id = tasks.project_id WHERE tasks.id = ?",
+		taskID).Scan(&projectKey)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("task not found: %d", taskID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get project key: %w", err)
+	}
+
+	var held types.Role
+	err = tx.QueryRow("SELECT role FROM sessions WHERE task_id = ? AND session_id = ? AND role != ?",
+		taskID, sessionID, role).Scan(&held)
+	if err == nil {
+		return nil, fmt.Errorf("this session is already the %s of task %d", held, taskID)
+	}
+	if err != sql.ErrNoRows {
+		return nil, fmt.Errorf("failed to check session: %w", err)
+	}
+
+	var holder types.SessionID
+	err = tx.QueryRow("SELECT session_id FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&holder)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, fmt.Errorf("failed to check role: %w", err)
+	}
+	if err == nil && holder != sessionID {
+		return nil, fmt.Errorf("session %s is already the %s of task %d. Do not release it yourself: "+
+			"ask the user, who can run `whack agent release %d %s`", holder, role, taskID, taskID, role)
+	}
+
+	name := fmt.Sprintf("%s-%d-%s", projectKey, taskID, role)
+	_, err = tx.Exec(`INSERT INTO sessions (task_id, role, session_id, session_name, cwd) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (task_id, role) DO UPDATE SET session_id = excluded.session_id,
+		session_name = excluded.session_name, cwd = excluded.cwd`,
+		taskID, role, sessionID, name, cwd)
+	if err != nil {
+		return nil, fmt.Errorf("failed to register session: %w", err)
+	}
+
+	session, err := scanSession(tx.QueryRow("SELECT "+sessionColumns+" FROM sessions WHERE task_id = ? AND role = ?", taskID, role))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get session: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return session, nil
+}
+
+// Release frees a role so that another session can register for it. It is for
+// the user: agents get no tool for it.
+func (s *SessionStore) Release(taskID types.TaskID, role types.Role) error {
+	role, err := types.ParseRole(string(role))
+	if err != nil {
+		return err
+	}
+	if err := checkTaskExists(s.db, taskID); err != nil {
+		return err
+	}
+
+	res, err := s.db.Exec("DELETE FROM sessions WHERE task_id = ? AND role = ?", taskID, role)
+	if err != nil {
+		return fmt.Errorf("failed to release session: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to release session: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("no session is registered as %s on task %d", role, taskID)
+	}
+	return nil
+}
+
+// List returns the crew of a task, ordered by role.
+func (s *SessionStore) List(taskID types.TaskID) ([]types.Session, error) {
+	if err := checkTaskExists(s.db, taskID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.Query("SELECT "+sessionColumns+" FROM sessions WHERE task_id = ? ORDER BY role", taskID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list sessions: %w", err)
+	}
+	defer rows.Close()
+
+	var sessions []types.Session
+	for rows.Next() {
+		session, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan session: %w", err)
+		}
+		sessions = append(sessions, *session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error during row iteration: %w", err)
+	}
+
+	return sessions, nil
+}
+
+func scanSession(row rowScanner) (*types.Session, error) {
+	var s types.Session
+	err := row.Scan(&s.TaskID, &s.Role, &s.SessionID, &s.SessionName, &s.Cwd, &s.CreatedAt, &s.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// checkRegistered rejects a caller that is not the session registered for role.
+func checkRegistered(q rowQuerier, taskID types.TaskID, role types.Role, caller types.SessionID) error {
+	var registered types.SessionID
+	err := q.QueryRow("SELECT session_id FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&registered)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("no session is registered as %s on task %d: call register_session first", role, taskID)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get session: %w", err)
+	}
+	if registered != caller {
+		return fmt.Errorf("this session is not the registered %s of task %d", role, taskID)
+	}
+	return nil
+}

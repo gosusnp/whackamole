@@ -106,6 +106,8 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	history := db.NewHistoryStore(database)
 	taskStore := db.NewTaskStore(database, history)
 	projectStore := db.NewProjectStore(database, history)
+	sessionStore := db.NewSessionStore(database)
+	caller := currentSession()
 
 	// List Tasks
 	s.AddTool(mcp.NewTool("list_tasks",
@@ -123,7 +125,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	s.AddTool(mcp.NewTool("show_task",
 		mcp.WithDescription("Show detailed information for a task"),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
-	), showTaskHandler(taskStore))
+	), showTaskHandler(taskStore, sessionStore))
 
 	// Add Task
 	s.AddTool(mcp.NewTool("add_task",
@@ -151,7 +153,8 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task to remove")),
 	), removeTaskHandler(taskStore))
 
-	addFindingTools(s, db.NewFindingStore(database))
+	addFindingTools(s, db.NewFindingStore(database), caller)
+	addSessionTools(s, sessionStore, caller)
 
 	return s, nil
 }
@@ -198,7 +201,7 @@ func showProjectHandler(projectStore *db.ProjectStore) func(context.Context, mcp
 	}
 }
 
-func showTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := request.Params.Arguments.(map[string]any)
 		tID := int64(args["taskId"].(float64))
@@ -209,6 +212,17 @@ func showTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallTool
 
 		result := fmt.Sprintf("ID: %d\nProject ID: %d\nName: %s\nDescription: %s\nType: %s\nStatus: %s\nCreated At: %s\nUpdated At: %s\n",
 			t.ID, t.ProjectID, t.Name, t.Description, t.Type, t.Status, t.CreatedAt, t.UpdatedAt)
+
+		crew, err := sessionStore.List(t.ID)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if len(crew) > 0 {
+			result += "Crew:\n"
+			for _, c := range crew {
+				result += fmt.Sprintf("  %s: %s\n", c.Role, c.SessionName)
+			}
+		}
 
 		return mcp.NewToolResultText(result), nil
 	}

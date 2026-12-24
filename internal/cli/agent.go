@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
@@ -42,6 +43,65 @@ var agentFindingsCmd = &cobra.Command{
 		}
 
 		printFindings(cmd.OutOrStdout(), types.TaskID(id), findings)
+		return nil
+	},
+}
+
+var agentLsCmd = &cobra.Command{
+	Use:   "ls <taskId>",
+	Short: "Show who is on a task",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid task id: %s", args[0])
+		}
+
+		database, err := db.Open(getDBPath(cmd))
+		if err != nil {
+			return err
+		}
+		defer database.Close()
+
+		crew, err := db.NewSessionStore(database).List(types.TaskID(id))
+		if err != nil {
+			return err
+		}
+		if len(crew) == 0 {
+			fmt.Fprintf(cmd.OutOrStdout(), "No sessions on task %d.\n", id)
+			return nil
+		}
+
+		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "ROLE\tNAME\tSESSION ID\tFOLDER")
+		for _, c := range crew {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Role, c.SessionName, c.SessionID, c.Cwd)
+		}
+		return w.Flush()
+	},
+}
+
+var agentReleaseCmd = &cobra.Command{
+	Use:   "release <taskId> <role>",
+	Short: "Free a role on a task so that another session can take it",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid task id: %s", args[0])
+		}
+
+		database, err := db.Open(getDBPath(cmd))
+		if err != nil {
+			return err
+		}
+		defer database.Close()
+
+		if err := db.NewSessionStore(database).Release(types.TaskID(id), types.Role(args[1])); err != nil {
+			return err
+		}
+
+		fmt.Fprintf(cmd.OutOrStdout(), "Released %s on task %d.\n", args[1], id)
 		return nil
 	},
 }
@@ -103,4 +163,6 @@ func printFindings(w io.Writer, taskID types.TaskID, findings []types.Finding) {
 func init() {
 	rootCmd.AddCommand(agentCmd)
 	agentCmd.AddCommand(agentFindingsCmd)
+	agentCmd.AddCommand(agentLsCmd)
+	agentCmd.AddCommand(agentReleaseCmd)
 }

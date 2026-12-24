@@ -46,4 +46,4 @@ This document describes the architecture of `whackamole`.
 
 ## Review Findings
 
-Agent review findings live in the `findings` table, attached to a task. `FindingStore` enforces who may change what; agents use the `add_finding`, `list_findings` and `update_finding` MCP tools, and users read them with `whack agent findings <taskId>`. A task with unclosed findings cannot be deleted. See [agent-crew.md](agent-crew.md).
+Agent review findings live in the `findings` table, attached to a task. `FindingStore` enforces who may change what; agents use the `add_finding`, `list_findings` and `update_finding` MCP tools, and users read them with `whack agent findings <taskId>`. Each agent records its session with `register_session` (`SessionStore`, `sessions` table), and every write to a finding takes the session registered for the role it is made under. A held role cannot be taken over; the user frees it with `whack agent release <taskId> <role>`. `find_crew`, `show_task` and `whack agent ls <taskId>` list the crew. A task with unclosed findings cannot be deleted.

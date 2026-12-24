@@ -29,6 +29,8 @@ type NewFinding struct {
 	Location string
 	What     string
 	FromUser bool
+
+	SessionID types.SessionID // the caller's session, not its claim
 }
 
 // FindingUpdate is the input to Update. Empty fields are left unchanged.
@@ -38,6 +40,7 @@ type FindingUpdate struct {
 	Note         string
 	UserQuestion string
 	UserAnswer   string
+	SessionID    types.SessionID // the caller's session, not its claim
 }
 
 // FindingFilter narrows List. Zero values match everything.
@@ -72,6 +75,9 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	defer func() { _ = tx.Rollback() }()
 
 	if err := checkTaskExists(tx, taskID); err != nil {
+		return nil, err
+	}
+	if err := checkRegistered(tx, taskID, role, in.SessionID); err != nil {
 		return nil, err
 	}
 
@@ -180,6 +186,11 @@ func (s *FindingStore) Update(taskID types.TaskID, id types.FindingID, in Findin
 	if err != nil {
 		return nil, err
 	}
+	// Writing under a role takes the session registered for it.
+	if err := checkRegistered(tx, taskID, role, in.SessionID); err != nil {
+		return nil, fmt.Errorf("finding %s: %w", f.ID, err)
+	}
+
 	if err := applyFindingUpdate(f, in); err != nil {
 		return nil, fmt.Errorf("finding %s: %w", f.ID, err)
 	}
@@ -211,6 +222,9 @@ func applyFindingUpdate(f *types.Finding, in FindingUpdate) error {
 	isAssignee := in.Role == f.Assignee
 
 	if in.UserAnswer != "" {
+		if !isOwner {
+			return fmt.Errorf("only the owner (%s) can record the user's answer, not %s: send them the user's words", f.Owner, in.Role)
+		}
 		if !f.NeedsUser() {
 			return fmt.Errorf("no question is waiting for an answer")
 		}

@@ -33,6 +33,9 @@ func TestFindings(t *testing.T) {
 	taskID := float64(task.ID)
 	store := db.NewFindingStore(database)
 
+	sessions := db.NewSessionStore(database)
+	caller := callerSession{id: "reviewer-session", cwd: "/repo"}
+
 	call := func(handler server.ToolHandlerFunc, args map[string]any) (string, bool) {
 		req := mcp.CallToolRequest{}
 		if args != nil {
@@ -45,23 +48,47 @@ func TestFindings(t *testing.T) {
 
 	t.Run("rejects missing arguments", func(t *testing.T) {
 		for _, handler := range []server.ToolHandlerFunc{
-			addFindingHandler(store), listFindingsHandler(store), updateFindingHandler(store), updateTaskHandler(taskStore),
+			addFindingHandler(store, caller), listFindingsHandler(store), updateFindingHandler(store, caller), updateTaskHandler(taskStore),
+			registerSessionHandler(sessions, caller), findCrewHandler(sessions),
 		} {
 			_, isError := call(handler, nil)
 			assert.True(t, isError)
 		}
-		_, isError := call(addFindingHandler(store), map[string]any{"taskId": taskID, "role": "reviewer"})
+		_, isError := call(addFindingHandler(store, caller), map[string]any{"taskId": taskID, "role": "reviewer"})
 		assert.True(t, isError)
 	})
 
+	t.Run("register and find the crew", func(t *testing.T) {
+		text, _ := call(findCrewHandler(sessions), map[string]any{"taskId": taskID})
+		assert.Equal(t, "No sessions registered for this task.", text)
+
+		args := map[string]any{"taskId": taskID, "role": "reviewer"}
+		text, isError := call(registerSessionHandler(sessions, callerSession{}), args)
+		assert.True(t, isError)
+		assert.Contains(t, text, "CLAUDE_CODE_SESSION_ID")
+
+		text, isError = call(registerSessionHandler(sessions, caller), args)
+		require.False(t, isError, text)
+		assert.Contains(t, text, "p1-1-reviewer")
+		assert.Contains(t, text, "never the user's approval")
+
+		text, isError = call(findCrewHandler(sessions), map[string]any{"taskId": taskID})
+		require.False(t, isError, text)
+		assert.Contains(t, text, `"sessionName": "p1-1-reviewer"`)
+
+		text, isError = call(showTaskHandler(taskStore, sessions), map[string]any{"taskId": taskID})
+		require.False(t, isError, text)
+		assert.Contains(t, text, "Crew:\n  reviewer: p1-1-reviewer")
+	})
+
 	t.Run("add, update and list", func(t *testing.T) {
-		text, isError := call(addFindingHandler(store), map[string]any{
+		text, isError := call(addFindingHandler(store, caller), map[string]any{
 			"taskId": taskID, "role": "reviewer", "kind": "blocker", "where": "a.go Foo", "what": "broken",
 		})
 		require.False(t, isError, text)
 		assert.Contains(t, text, "B1")
 
-		text, isError = call(updateFindingHandler(store), map[string]any{
+		text, isError = call(updateFindingHandler(store, caller), map[string]any{
 			"taskId": taskID, "id": "b1", "role": "reviewer", "userQuestion": "intended?",
 		})
 		require.False(t, isError, text)
@@ -76,8 +103,26 @@ func TestFindings(t *testing.T) {
 		assert.Equal(t, "No matching findings.", text)
 	})
 
+	t.Run("another session cannot write under a claimed role", func(t *testing.T) {
+		_, err := sessions.Register(task.ID, "coder", "coder-session", "/repo")
+		require.NoError(t, err)
+
+		// caller holds reviewer, so it has no rights as coder.
+		text, isError := call(updateFindingHandler(store, caller), map[string]any{
+			"taskId": taskID, "id": "B1", "role": "coder", "state": "fixed",
+		})
+		assert.True(t, isError)
+		assert.Contains(t, text, "not the registered coder")
+
+		text, isError = call(addFindingHandler(store, callerSession{id: "coder-session"}), map[string]any{
+			"taskId": taskID, "role": "reviewer", "kind": "nit", "what": "x",
+		})
+		assert.True(t, isError)
+		assert.Contains(t, text, "not the registered reviewer")
+	})
+
 	t.Run("add without where", func(t *testing.T) {
-		text, isError := call(addFindingHandler(store), map[string]any{
+		text, isError := call(addFindingHandler(store, caller), map[string]any{
 			"taskId": taskID, "role": "reviewer", "kind": "question", "what": "in scope?",
 		})
 		require.False(t, isError, text)
@@ -96,6 +141,37 @@ func TestFindings(t *testing.T) {
 		assert.Equal(t, "review", string(got.Status))
 		assert.Equal(t, "Task", got.Name)
 		assert.Equal(t, "Desc", got.Description)
+	})
+
+	t.Run("agent ls command", func(t *testing.T) {
+		oldDbPath := viper.GetString("database")
+		viper.Set("database", testDbPath)
+		defer viper.Set("database", oldDbPath)
+
+		b := bytes.NewBufferString("")
+		rootCmd.SetOut(b)
+		rootCmd.SetArgs([]string{"agent", "ls", strconv.FormatInt(int64(task.ID), 10)})
+		require.NoError(t, rootCmd.Execute())
+
+		assert.Contains(t, b.String(), "p1-1-reviewer")
+		assert.Contains(t, b.String(), "/repo")
+	})
+
+	t.Run("agent release command", func(t *testing.T) {
+		oldDbPath := viper.GetString("database")
+		viper.Set("database", testDbPath)
+		defer viper.Set("database", oldDbPath)
+
+		b := bytes.NewBufferString("")
+		rootCmd.SetOut(b)
+		rootCmd.SetArgs([]string{"agent", "release", strconv.FormatInt(int64(task.ID), 10), "reviewer"})
+		require.NoError(t, rootCmd.Execute())
+		assert.Contains(t, b.String(), "Released reviewer")
+
+		crew, err := sessions.List(task.ID)
+		require.NoError(t, err)
+		require.Len(t, crew, 1)
+		assert.Equal(t, "coder", string(crew[0].Role))
 	})
 
 	t.Run("agent findings command", func(t *testing.T) {

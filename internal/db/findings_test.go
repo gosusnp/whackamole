@@ -13,6 +13,11 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+const (
+	coderSession    types.SessionID = "coder-session"
+	reviewerSession types.SessionID = "reviewer-session"
+)
+
 type FindingStoreTestSuite struct {
 	suite.Suite
 	dbPath       string
@@ -41,6 +46,15 @@ func (s *FindingStoreTestSuite) SetupTest() {
 	s.project, err = s.projectStore.Create("Test Project", "tp1")
 	s.Require().NoError(err)
 	s.task = s.newTask()
+	s.register(s.task.ID)
+}
+
+func (s *FindingStoreTestSuite) register(taskID types.TaskID) {
+	sessions := NewSessionStore(s.db)
+	_, err := sessions.Register(taskID, types.RoleCoder, coderSession, "")
+	s.Require().NoError(err)
+	_, err = sessions.Register(taskID, types.RoleReviewer, reviewerSession, "")
+	s.Require().NoError(err)
 }
 
 func (s *FindingStoreTestSuite) TearDownTest() {
@@ -56,12 +70,16 @@ func (s *FindingStoreTestSuite) newTask() *types.Task {
 func (s *FindingStoreTestSuite) add(fromUser bool) *types.Finding {
 	f, err := s.store.Add(s.task.ID, NewFinding{
 		Role: types.RoleReviewer, Kind: types.FindingKindBlocker, Location: "a.go Foo", What: "broken", FromUser: fromUser,
+		SessionID: reviewerSession,
 	})
 	s.Require().NoError(err)
 	return f
 }
 
 func (s *FindingStoreTestSuite) update(id types.FindingID, in FindingUpdate) (*types.Finding, error) {
+	if in.SessionID == "" {
+		in.SessionID = map[types.Role]types.SessionID{types.RoleCoder: coderSession, types.RoleReviewer: reviewerSession}[in.Role]
+	}
 	return s.store.Update(s.task.ID, id, in)
 }
 
@@ -75,12 +93,13 @@ func (s *FindingStoreTestSuite) TestAddNumbersPerTaskAndKind() {
 	s.Equal(types.FindingID("B1"), s.add(false).ID)
 	s.Equal(types.FindingID("B2"), s.add(false).ID)
 
-	nit, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x"})
+	nit, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession})
 	s.NoError(err)
 	s.Equal(types.FindingID("N1"), nit.ID)
 
 	other := s.newTask()
-	f, err := s.store.Add(other.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x"})
+	s.register(other.ID)
+	f, err := s.store.Add(other.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", SessionID: reviewerSession})
 	s.NoError(err)
 	s.Equal(types.FindingID("B1"), f.ID)
 }
@@ -94,7 +113,7 @@ func (s *FindingStoreTestSuite) TestAddAssignsTheCoder() {
 }
 
 func (s *FindingStoreTestSuite) TestAddValidation() {
-	valid := NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x"}
+	valid := NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession}
 
 	coder, noWhat, badKind := valid, valid, valid
 	coder.Role = types.RoleCoder
@@ -167,8 +186,10 @@ func (s *FindingStoreTestSuite) TestUserQuestion() {
 	_, err = s.update(id, FindingUpdate{Role: types.RoleReviewer, State: types.FindingStateClosed})
 	s.ErrorContains(err, "waiting for the user")
 
-	f := s.mustUpdate(id, FindingUpdate{Role: types.RoleCoder, UserAnswer: "because"})
-	s.Equal(types.RoleCoder, f.AnsweredBy)
+	_, err = s.update(id, FindingUpdate{Role: types.RoleCoder, UserAnswer: "because"})
+	s.ErrorContains(err, "only the owner (reviewer) can record")
+	f := s.mustUpdate(id, FindingUpdate{Role: types.RoleReviewer, UserAnswer: "because"})
+	s.Equal(types.RoleReviewer, f.AnsweredBy)
 	waiting, err = s.store.List(s.task.ID, FindingFilter{NeedsUser: &needs})
 	s.NoError(err)
 	s.Empty(waiting)
@@ -196,7 +217,7 @@ func (s *FindingStoreTestSuite) TestFromUserNeedsAnswerToWithdraw() {
 	s.ErrorContains(err, "closing it as withdrawn")
 
 	s.mustUpdate(id, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "drop it?"})
-	s.mustUpdate(id, FindingUpdate{Role: types.RoleCoder, UserAnswer: "drop it"})
+	s.mustUpdate(id, FindingUpdate{Role: types.RoleReviewer, UserAnswer: "drop it"})
 	f := s.mustUpdate(id, withdraw)
 	s.Equal(types.FindingResolutionWithdrawn, f.Resolution)
 }
@@ -220,6 +241,56 @@ func (s *FindingStoreTestSuite) TestOtherRoleCannotWriteNotes() {
 	s.ErrorContains(err, "not security")
 	s.Empty(f.OwnerNote)
 	s.Empty(f.AssigneeNote)
+}
+
+func (s *FindingStoreTestSuite) TestAnotherSessionCannotWriteUnderAClaimedRole() {
+	id := s.add(false).ID
+	s.mustUpdate(id, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "why?"})
+
+	for _, caller := range []types.SessionID{"intruder", ""} {
+		_, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: caller})
+		s.ErrorContains(err, "not the registered reviewer")
+
+		for _, in := range []FindingUpdate{
+			{Role: types.RoleCoder, State: types.FindingStateFixed},
+			{Role: types.RoleCoder, State: types.FindingStateDeclined, Note: "no"},
+			{Role: types.RoleCoder, Note: "mine"},
+			{Role: types.RoleReviewer, Note: "mine"},
+			{Role: types.RoleReviewer, UserAnswer: "because"},
+			{Role: types.RoleReviewer, State: types.FindingStateClosed, Note: "moot"},
+		} {
+			in.SessionID = caller
+			_, err := s.store.Update(s.task.ID, id, in)
+			s.ErrorContains(err, "not the registered "+string(in.Role))
+		}
+	}
+
+	// Holding one role gives no rights under the other.
+	_, err := s.update(id, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed, SessionID: reviewerSession})
+	s.ErrorContains(err, "not the registered coder")
+	s.Equal(1, s.countFindings())
+
+	f, err := s.store.Get(s.task.ID, id)
+	s.NoError(err)
+	s.Equal(types.FindingStateOpen, f.State)
+	s.Empty(f.AssigneeNote)
+	s.Empty(f.OwnerNote)
+	s.Empty(f.UserAnswer)
+}
+
+func (s *FindingStoreTestSuite) TestUnregisteredRoleCannotWrite() {
+	other := s.newTask()
+	in := NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession}
+	_, err := s.store.Add(other.ID, in)
+	s.ErrorContains(err, "call register_session")
+
+	s.register(other.ID)
+	f, err := s.store.Add(other.ID, in)
+	s.Require().NoError(err)
+
+	s.Require().NoError(NewSessionStore(s.db).Release(other.ID, types.RoleCoder))
+	_, err = s.store.Update(other.ID, f.ID, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed, SessionID: coderSession})
+	s.ErrorContains(err, "call register_session")
 }
 
 func (s *FindingStoreTestSuite) TestListFilters() {
@@ -284,7 +355,7 @@ func (s *FindingStoreTestSuite) TestParallelWriters() {
 		go func(store *FindingStore) {
 			defer wg.Done()
 			for range each {
-				_, err := store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x"})
+				_, err := store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession})
 				errs <- err
 			}
 		}(NewFindingStore(database))

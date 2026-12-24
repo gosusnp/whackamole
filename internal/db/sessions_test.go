@@ -1,0 +1,136 @@
+// Copyright 2026 Jimmy Ma
+// SPDX-License-Identifier: MIT
+
+package db
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	"github.com/gosusnp/whackamole/internal/types"
+	"github.com/stretchr/testify/suite"
+)
+
+type SessionStoreTestSuite struct {
+	suite.Suite
+	db        *sql.DB
+	taskStore *TaskStore
+	store     *SessionStore
+	task      *types.Task
+}
+
+func TestSessionStoreTestSuite(t *testing.T) {
+	suite.Run(t, new(SessionStoreTestSuite))
+}
+
+func (s *SessionStoreTestSuite) SetupTest() {
+	database, err := Open(filepath.Join(s.T().TempDir(), "sessions.db"))
+	s.Require().NoError(err)
+	s.db = database
+	history := NewHistoryStore(database)
+	s.taskStore = NewTaskStore(database, history)
+	s.store = NewSessionStore(database)
+
+	project, err := NewProjectStore(database, history).Create("Test Project", "myapp")
+	s.Require().NoError(err)
+	s.task, err = s.taskStore.Create(project.ID, "Task", "", "", "")
+	s.Require().NoError(err)
+}
+
+func (s *SessionStoreTestSuite) TearDownTest() {
+	s.NoError(s.db.Close())
+}
+
+func (s *SessionStoreTestSuite) TestRegisterAndList() {
+	got, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "/repo")
+	s.Require().NoError(err)
+	s.Equal("myapp-1-reviewer", got.SessionName)
+	s.Equal("/repo", got.Cwd)
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, "c1", "/repo")
+	s.Require().NoError(err)
+
+	crew, err := s.store.List(s.task.ID)
+	s.NoError(err)
+	s.Require().Len(crew, 2)
+	s.Equal(types.RoleCoder, crew[0].Role)
+	s.Equal(types.RoleReviewer, crew[1].Role)
+}
+
+func (s *SessionStoreTestSuite) TestSameSessionRegistersAgain() {
+	for _, cwd := range []string{"/repo", "/other"} {
+		_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", cwd)
+		s.Require().NoError(err)
+	}
+
+	crew, err := s.store.List(s.task.ID)
+	s.NoError(err)
+	s.Require().Len(crew, 1)
+	s.Equal("/other", crew[0].Cwd)
+}
+
+func (s *SessionStoreTestSuite) TestTakeoverIsRefused() {
+	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.Require().NoError(err)
+	findings := NewFindingStore(s.db)
+	f, err := findings.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", FromUser: true, SessionID: "r1"})
+	s.Require().NoError(err)
+	_, err = findings.Update(s.task.ID, f.ID, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "drop it?", SessionID: "r1"})
+	s.Require().NoError(err)
+
+	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "intruder", "")
+	s.ErrorContains(err, "session r1 is already the reviewer")
+	s.ErrorContains(err, "whack agent release 1 reviewer")
+
+	for _, in := range []FindingUpdate{
+		{UserAnswer: "drop it"},
+		{State: types.FindingStateClosed, Note: "moot"},
+	} {
+		in.Role, in.SessionID = types.RoleReviewer, "intruder"
+		_, err = findings.Update(s.task.ID, f.ID, in)
+		s.ErrorContains(err, "not the registered reviewer")
+	}
+}
+
+func (s *SessionStoreTestSuite) TestReleaseThenRegister() {
+	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.Require().NoError(err)
+
+	s.Require().NoError(s.store.Release(s.task.ID, types.RoleReviewer))
+	s.ErrorContains(s.store.Release(s.task.ID, types.RoleReviewer), "no session is registered")
+	s.ErrorContains(s.store.Release(s.task.ID, "bogus"), "invalid role")
+	s.ErrorContains(s.store.Release(999, types.RoleReviewer), "task not found")
+
+	got, err := s.store.Register(s.task.ID, types.RoleReviewer, "r2", "")
+	s.Require().NoError(err)
+	s.Equal(types.SessionID("r2"), got.SessionID)
+}
+
+func (s *SessionStoreTestSuite) TestOneRolePerSession() {
+	_, err := s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
+	s.Require().NoError(err)
+
+	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "c1", "")
+	s.ErrorContains(err, "already the coder")
+}
+
+func (s *SessionStoreTestSuite) TestRegisterValidation() {
+	_, err := s.store.Register(s.task.ID, "bogus", "s1", "")
+	s.ErrorContains(err, "invalid role")
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, " ", "")
+	s.ErrorContains(err, "session id")
+	_, err = s.store.Register(999, types.RoleCoder, "s1", "")
+	s.ErrorContains(err, "task not found")
+	_, err = s.store.List(999)
+	s.ErrorContains(err, "task not found")
+}
+
+func (s *SessionStoreTestSuite) TestTaskDeleteRemovesSessions() {
+	_, err := s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
+	s.Require().NoError(err)
+	s.Require().NoError(s.taskStore.Delete(s.task.ID))
+
+	var n int
+	s.Require().NoError(s.db.QueryRow("SELECT COUNT(*) FROM sessions").Scan(&n))
+	s.Zero(n)
+}
