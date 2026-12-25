@@ -61,18 +61,19 @@ func ParseFindingKind(s string) (FindingKind, error) {
 type Role string
 
 const (
-	RoleCoder    Role = "coder"
-	RoleReviewer Role = "reviewer"
-	RoleUX       Role = "ux"       // user experience: advises and checks
-	RoleSecurity Role = "security" // advises and checks
+	RoleCoder     Role = "coder"
+	RoleReviewer  Role = "reviewer"
+	RoleUX        Role = "ux"        // user experience: advises and checks
+	RoleSecurity  Role = "security"  // advises and checks
+	RoleArchitect Role = "architect" // design and structure: advises and checks
 )
 
 func ParseRole(s string) (Role, error) {
 	switch role := Role(strings.ToLower(strings.TrimSpace(s))); role {
-	case RoleCoder, RoleReviewer, RoleUX, RoleSecurity:
+	case RoleCoder, RoleReviewer, RoleUX, RoleSecurity, RoleArchitect:
 		return role, nil
 	default:
-		return "", fmt.Errorf("invalid role: %q (coder, reviewer, ux, security)", s)
+		return "", fmt.Errorf("invalid role: %q (coder, reviewer, ux, security, architect)", s)
 	}
 }
 

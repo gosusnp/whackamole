@@ -6,6 +6,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gosusnp/whackamole/internal/types"
@@ -13,6 +14,9 @@ import (
 
 const findingColumns = "task_id, kind, seq, owner, assignee, from_user, location, what, state, resolution, " +
 	"owner_note, assignee_note, user_question, user_answer, answered_by, created_at, updated_at"
+
+// checkerRoles may add findings.
+var checkerRoles = []types.Role{types.RoleReviewer, types.RoleUX, types.RoleSecurity, types.RoleArchitect}
 
 type FindingStore struct {
 	db *sql.DB
@@ -57,8 +61,8 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	if err != nil {
 		return nil, err
 	}
-	if role != types.RoleReviewer && role != types.RoleUX && role != types.RoleSecurity {
-		return nil, fmt.Errorf("only the reviewer, ux or security can add findings, not the %s", role)
+	if !slices.Contains(checkerRoles, role) {
+		return nil, fmt.Errorf("the %s cannot add findings", role)
 	}
 	kind, err := types.ParseFindingKind(string(in.Kind))
 	if err != nil {

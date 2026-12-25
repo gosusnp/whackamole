@@ -26,6 +26,8 @@ var (
 	uxPrompt string
 	//go:embed prompts/security.md
 	securityPrompt string
+	//go:embed prompts/architect.md
+	architectPrompt string
 	//go:embed prompts/brief.md
 	briefText string
 
@@ -51,6 +53,8 @@ func crewPrompt(role types.Role) (string, error) {
 		parts = []string{basePrompt, checkerPrompt, uxPrompt}
 	case types.RoleSecurity:
 		parts = []string{basePrompt, checkerPrompt, securityPrompt}
+	case types.RoleArchitect:
+		parts = []string{basePrompt, checkerPrompt, architectPrompt}
 	default:
 		return "", fmt.Errorf("no prompt for role %q", role)
 	}

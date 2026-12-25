@@ -185,7 +185,7 @@ func TestOpenCrew(t *testing.T) {
 			want   string
 		}{
 			{"coder-session", []any{}, "roles cannot be empty"},
-			{"coder-session", []any{"architecture"}, "invalid role"},
+			{"coder-session", []any{"refactoring"}, "invalid role"},
 			{"coder-session", []any{"reviewer", "coder"}, "cannot be started"},
 			{"other-session", []any{"reviewer"}, "not the registered coder"},
 		} {

@@ -119,7 +119,7 @@ func addCrewTools(s *server.MCPServer, store *db.SessionStore, caller callerSess
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
 			"or starts a background one. Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
-		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in (reviewer, ux, security)")),
+		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in (reviewer, ux, security, architect)")),
 	), openCrewHandler(store, caller))
 }
 

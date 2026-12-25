@@ -129,17 +129,17 @@ func (s *FindingStoreTestSuite) TestUXOwnsItsFindings() {
 	s.Equal(types.FindingStateClosed, f.State)
 }
 
-func (s *FindingStoreTestSuite) TestSecurityCanAddFindings() {
-	const securitySession = types.SessionID("security-session")
-	_, err := NewSessionStore(s.db).Register(s.task.ID, types.RoleSecurity, securitySession, "")
-	s.Require().NoError(err)
+func (s *FindingStoreTestSuite) TestOtherCheckersCanAddFindings() {
+	for _, role := range []types.Role{types.RoleSecurity, types.RoleArchitect} {
+		session := types.SessionID(string(role) + "-session")
+		_, err := NewSessionStore(s.db).Register(s.task.ID, role, session, "")
+		s.Require().NoError(err)
 
-	f, err := s.store.Add(s.task.ID, NewFinding{
-		Role: types.RoleSecurity, Kind: types.FindingKindBlocker, What: "injection", SessionID: securitySession,
-	})
-	s.Require().NoError(err)
-	s.Equal(types.RoleSecurity, f.Owner)
-	s.Equal(types.RoleCoder, f.Assignee)
+		f, err := s.store.Add(s.task.ID, NewFinding{Role: role, Kind: types.FindingKindBlocker, What: "x", SessionID: session})
+		s.Require().NoError(err)
+		s.Equal(role, f.Owner)
+		s.Equal(types.RoleCoder, f.Assignee)
+	}
 }
 
 func (s *FindingStoreTestSuite) TestAddValidation() {
