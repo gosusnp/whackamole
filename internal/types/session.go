@@ -12,7 +12,7 @@ type SessionID string
 type Session struct {
 	TaskID      TaskID    `json:"taskId"`
 	Role        Role      `json:"role"`
-	SessionID   SessionID `json:"sessionId"`
+	SessionID   SessionID `json:"-"`           // kept from agents: with it, one could act under the role
 	SessionName string    `json:"sessionName"` // address used to message it
 	Cwd         string    `json:"cwd"`         // folder to resume from
 	CreatedAt   time.Time `json:"createdAt"`

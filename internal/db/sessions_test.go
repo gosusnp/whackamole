@@ -79,7 +79,8 @@ func (s *SessionStoreTestSuite) TestTakeoverIsRefused() {
 	s.Require().NoError(err)
 
 	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "intruder", "")
-	s.ErrorContains(err, "session r1 is already the reviewer")
+	s.ErrorContains(err, "another session is already the reviewer")
+	s.NotContains(err.Error(), "r1")
 	s.ErrorContains(err, "whack agent release 1 reviewer")
 
 	for _, in := range []FindingUpdate{

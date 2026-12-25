@@ -22,6 +22,11 @@ import (
 const fakeClaude = `#!/bin/sh
 if [ "$1" = agents ]; then
 	echo agents >> "$FAKE_DIR/listings"
+	if [ -f "$FAKE_DIR/fail-agents" ]; then
+		cat "$FAKE_DIR/fail-agents"
+		cat "$FAKE_DIR/fail-agents" >&2
+		exit 1
+	fi
 	cat "$FAKE_DIR/agents.json"
 	exit
 fi
@@ -30,6 +35,8 @@ echo "${CLAUDE_CODE_MESSAGING_TOKEN:-unset}" > "$FAKE_DIR/token"
 pwd > "$FAKE_DIR/pwd"
 if [ -f "$FAKE_DIR/fail" ]; then
 	echo "no conversation found" >&2
+	cat "$FAKE_DIR/fail" >&2
+	cat "$FAKE_DIR/fail"
 	exit 1
 fi
 cp "$FAKE_DIR/after.json" "$FAKE_DIR/agents.json"
@@ -166,6 +173,24 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, "no conversation found")
 		assert.Contains(t, text, "whack agent release 1 reviewer")
 		assert.NotContains(t, read(f, "calls"), "-n\n")
+	})
+
+	t.Run("keeps session IDs out of claude errors", func(t *testing.T) {
+		const id = "0199AbCd-1234-7abc-9def-0123456789ab"
+		for _, file := range []string{"fail", "fail-agents"} {
+			t.Run(file, func(t *testing.T) {
+				f := setup(t)
+				_, err := f.sessions.Register(1, types.RoleReviewer, id, f.dir)
+				require.NoError(t, err)
+				list(t, f, "agents.json")
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, file), []byte("session "+id+"\n"), 0o600))
+
+				text, isError := f.open("coder-session", "reviewer")
+				assert.True(t, isError)
+				assert.Contains(t, text, "session <id removed>")
+				assert.NotContains(t, text, id)
+			})
+		}
 	})
 
 	t.Run("does not duplicate a session found by name", func(t *testing.T) {

@@ -83,6 +83,23 @@ func TestFindings(t *testing.T) {
 		assert.Contains(t, text, "Crew:\n  reviewer: p1-1-reviewer")
 	})
 
+	t.Run("no tool shows another session's ID", func(t *testing.T) {
+		_, err := sessions.Register(task.ID, "reviewer", caller.id, caller.cwd)
+		require.NoError(t, err)
+
+		other := callerSession{id: "other-session"}
+		refusal, isError := call(registerSessionHandler(sessions, other), map[string]any{"taskId": taskID, "role": "reviewer"})
+		assert.True(t, isError)
+		assert.Contains(t, refusal, "another session is already the reviewer")
+
+		crew, _ := call(findCrewHandler(sessions), map[string]any{"taskId": taskID})
+		task, _ := call(showTaskHandler(taskStore, sessions), map[string]any{"taskId": taskID})
+
+		for _, text := range []string{refusal, crew, task} {
+			assert.NotContains(t, text, string(caller.id))
+		}
+	})
+
 	t.Run("add, update and list", func(t *testing.T) {
 		text, isError := call(addFindingHandler(store, caller), map[string]any{
 			"taskId": taskID, "role": "reviewer", "kind": "blocker", "where": "a.go Foo", "what": "broken",
@@ -156,6 +173,7 @@ func TestFindings(t *testing.T) {
 		require.NoError(t, rootCmd.Execute())
 
 		assert.Contains(t, b.String(), "p1-1-reviewer")
+		assert.Contains(t, b.String(), "coder-session") // the user still sees IDs
 		assert.Contains(t, b.String(), "/repo")
 	})
 

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -159,7 +160,12 @@ func editRule(dir string, windows bool) string {
 	return "Edit(/" + dir + "/**)"
 }
 
-// runClaude runs the claude CLI in dir and returns its standard output.
+// uuidPattern matches the form of a Claude Code session ID.
+var uuidPattern = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// runClaude runs the claude CLI in dir and returns its standard output. Its
+// errors reach agents, so UUIDs, the form of a session ID, are removed from what
+// claude printed.
 func runClaude(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -177,7 +183,8 @@ func runClaude(ctx context.Context, dir string, args ...string) ([]byte, error) 
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		return nil, fmt.Errorf("claude %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()+stdout.String()))
+		output := uuidPattern.ReplaceAllString(stderr.String()+stdout.String(), "<id removed>")
+		return nil, fmt.Errorf("claude %s failed: %w: %s", args[0], err, strings.TrimSpace(output))
 	}
 	return []byte(stdout.String()), nil
 }

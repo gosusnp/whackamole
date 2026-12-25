@@ -62,8 +62,8 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 		return nil, fmt.Errorf("failed to check role: %w", err)
 	}
 	if err == nil && holder != sessionID {
-		return nil, fmt.Errorf("session %s is already the %s of task %d. Do not release it yourself: "+
-			"ask the user, who can run `whack agent release %d %s`", holder, role, taskID, taskID, role)
+		return nil, fmt.Errorf("another session is already the %s of task %d. Do not release it yourself: "+
+			"ask the user, who can run `whack agent release %d %s`", role, taskID, taskID, role)
 	}
 
 	_, err = tx.Exec(`INSERT INTO sessions (task_id, role, session_id, session_name, cwd) VALUES (?, ?, ?, ?, ?)
