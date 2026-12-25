@@ -16,7 +16,7 @@ const findingColumns = "task_id, kind, seq, owner, assignee, from_user, location
 	"owner_note, assignee_note, user_question, user_answer, answered_by, created_at, updated_at"
 
 // checkerRoles may add findings.
-var checkerRoles = []types.Role{types.RoleReviewer, types.RoleUX, types.RoleSecurity, types.RoleArchitect}
+var checkerRoles = []types.Role{types.RoleReviewer, types.RoleUX, types.RoleSecurity, types.RoleArchitect, types.RolePrompt}
 
 type FindingStore struct {
 	db *sql.DB

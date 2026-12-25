@@ -130,7 +130,7 @@ func (s *FindingStoreTestSuite) TestUXOwnsItsFindings() {
 }
 
 func (s *FindingStoreTestSuite) TestOtherCheckersCanAddFindings() {
-	for _, role := range []types.Role{types.RoleSecurity, types.RoleArchitect} {
+	for _, role := range []types.Role{types.RoleSecurity, types.RoleArchitect, types.RolePrompt} {
 		session := types.SessionID(string(role) + "-session")
 		_, err := NewSessionStore(s.db).Register(s.task.ID, role, session, "")
 		s.Require().NoError(err)

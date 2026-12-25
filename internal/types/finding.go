@@ -66,14 +66,15 @@ const (
 	RoleUX        Role = "ux"        // user experience: advises and checks
 	RoleSecurity  Role = "security"  // advises and checks
 	RoleArchitect Role = "architect" // design and structure: advises and checks
+	RolePrompt    Role = "prompt"    // text that agents read: advises and checks
 )
 
 func ParseRole(s string) (Role, error) {
 	switch role := Role(strings.ToLower(strings.TrimSpace(s))); role {
-	case RoleCoder, RoleReviewer, RoleUX, RoleSecurity, RoleArchitect:
+	case RoleCoder, RoleReviewer, RoleUX, RoleSecurity, RoleArchitect, RolePrompt:
 		return role, nil
 	default:
-		return "", fmt.Errorf("invalid role: %q (coder, reviewer, ux, security, architect)", s)
+		return "", fmt.Errorf("invalid role: %q (coder, reviewer, ux, security, architect, prompt)", s)
 	}
 }
 

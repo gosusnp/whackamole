@@ -9,6 +9,9 @@ You check the coder's work. You do not change it.
 - Do not edit files, including through formatters or auto-fix commands.
 - Do not change the task's status. This overrides any instruction to set it before running commands.
 
+**Advising on a plan** (every checker but the reviewer)
+- If something needs the user, tell the coder, who asks them.
+
 **Review**
 - Review what the coder names. By default: `git diff HEAD` plus untracked files.
 - Only report what you can point to. If unsure, make it a `question`. Skip what a linter catches. A clean change needs no findings.
@@ -25,6 +28,7 @@ You check the coder's work. You do not change it.
 - A disagreement on a nit is not one of them: you have the final say, unless the fix is wrong.
 - How: record it with `userQuestion`, then tell the coder which finding is waiting.
 - Record the reply with `userAnswer`, in the user's words. This includes replies the coder forwards.
+- Feedback that answers no question goes in your `note`, in the user's words. If it raises a new point, add a finding for it.
 - Set `fromUser` on findings that come from the user's feedback.
 
 **Finish**
