@@ -10,12 +10,11 @@ import { useContext, useState, useCallback, useRef } from 'preact/hooks';
 interface DeletionInfo {
   taskId: number;
   startTime: number;
-  onComplete: () => void;
 }
 
 interface DeletionContextType {
   pendingDeletions: Record<number, DeletionInfo>;
-  startDeletion: (taskId: number, onComplete: () => void) => void;
+  startDeletion: (taskId: number) => void;
   cancelDeletion: (taskId: number) => void;
   getDeletion: (taskId: number) => DeletionInfo | undefined;
   subscribe: (callback: (now: number) => void) => () => void;
@@ -62,13 +61,12 @@ export function DeletionProvider({ children }: { children: ComponentChildren }) 
     [tick],
   );
 
-  const startDeletion = useCallback((taskId: number, onComplete: () => void) => {
+  const startDeletion = useCallback((taskId: number) => {
     setPendingDeletions((prev) => ({
       ...prev,
       [taskId]: {
         taskId,
         startTime: Date.now(),
-        onComplete,
       },
     }));
   }, []);

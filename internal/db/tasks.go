@@ -6,6 +6,8 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/gosusnp/whackamole/internal/types"
@@ -174,7 +176,9 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 	var setClauses []string
 	var args []interface{}
 
-	for k, v := range updates {
+	// Sorted so that the error reported for several invalid fields is stable.
+	for _, k := range slices.Sorted(maps.Keys(updates)) {
+		v := updates[k]
 		switch k {
 		case "name":
 			name, ok := v.(string)

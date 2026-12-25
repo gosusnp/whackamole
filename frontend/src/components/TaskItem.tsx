@@ -87,7 +87,7 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
     }
   };
 
-  const handleDeleteStart = () => startDeletion(task.id, handleDeleteCommit);
+  const handleDeleteStart = () => startDeletion(task.id);
   const handleDeleteCancel = () => cancelDeletion(task.id);
 
   const handleDeleteCommit = useCallback(async () => {

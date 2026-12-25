@@ -41,9 +41,20 @@ func (s *HistoryStoreTestSuite) TearDownTest() {
 	}
 }
 
-func (s *HistoryStoreTestSuite) TestAddUpdate() {
-	h, err := s.historyStore.AddUpdate("project", 1, 1, "created")
-	s.NoError(err)
+func (s *HistoryStoreTestSuite) addUpdate(objectType string, objectID, projectID int64, operation string) {
+	tx, err := s.db.Begin()
+	s.Require().NoError(err)
+	s.Require().NoError(s.historyStore.AddUpdateTx(tx, objectType, objectID, projectID, operation))
+	s.Require().NoError(tx.Commit())
+}
+
+func (s *HistoryStoreTestSuite) TestAddUpdateTx() {
+	s.addUpdate("project", 1, 1, "created")
+
+	updates, err := s.historyStore.GetUpdates(time.Now().Add(-1 * time.Minute))
+	s.Require().NoError(err)
+	s.Require().Len(updates, 1)
+	h := updates[0]
 	s.NotZero(h.ID)
 	s.Equal("project", h.ObjectType)
 	s.Equal(int64(1), h.ObjectID)
@@ -55,8 +66,8 @@ func (s *HistoryStoreTestSuite) TestAddUpdate() {
 func (s *HistoryStoreTestSuite) TestGetUpdates() {
 	since := time.Now().Add(-1 * time.Minute)
 
-	_, _ = s.historyStore.AddUpdate("project", 1, 1, "created")
-	_, _ = s.historyStore.AddUpdate("task", 10, 1, "created")
+	s.addUpdate("project", 1, 1, "created")
+	s.addUpdate("task", 10, 1, "created")
 
 	updates, err := s.historyStore.GetUpdates(since)
 	s.NoError(err)
@@ -85,8 +96,8 @@ func (s *HistoryStoreTestSuite) TestPassiveTTL() {
 	s.NoError(err)
 	s.Equal(1, count)
 
-	// Trigger cleanup via AddUpdate
-	_, err = s.historyStore.AddUpdate("task", 1, 1, "updated")
+	// Trigger cleanup via GetUpdates
+	_, err = s.historyStore.GetUpdates(time.Now())
 	s.NoError(err)
 
 	// Verify old record is gone

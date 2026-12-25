@@ -21,7 +21,7 @@ const TestWrapper = ({
 
   return (
     <div>
-      <button data-testid="start" onClick={() => startDeletion(taskId, onComplete)}>
+      <button data-testid="start" onClick={() => startDeletion(taskId)}>
         Start
       </button>
       <button data-testid="cancel" onClick={() => cancelDeletion(taskId)}>

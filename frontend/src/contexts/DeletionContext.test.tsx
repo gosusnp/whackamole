@@ -3,19 +3,19 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, act, screen } from '@testing-library/preact';
 import { DeletionProvider, useDeletion } from './DeletionContext';
 import { useState } from 'preact/hooks';
 
-const TestComponent = ({ taskId, onComplete }: { taskId: number; onComplete: () => void }) => {
+const TestComponent = ({ taskId }: { taskId: number }) => {
   const { startDeletion, cancelDeletion, getDeletion } = useDeletion();
   const info = getDeletion(taskId);
 
   return (
     <div>
       <div data-testid="status">{info ? 'deleting' : 'idle'}</div>
-      <button data-testid="start" onClick={() => startDeletion(taskId, onComplete)}>
+      <button data-testid="start" onClick={() => startDeletion(taskId)}>
         Start
       </button>
       <button data-testid="cancel" onClick={() => cancelDeletion(taskId)}>
@@ -27,10 +27,9 @@ const TestComponent = ({ taskId, onComplete }: { taskId: number; onComplete: () 
 
 describe('DeletionContext', () => {
   it('manages pending deletions', async () => {
-    const onComplete = vi.fn();
     const { getByTestId } = render(
       <DeletionProvider>
-        <TestComponent taskId={1} onComplete={onComplete} />
+        <TestComponent taskId={1} />
       </DeletionProvider>,
     );
 
@@ -50,13 +49,11 @@ describe('DeletionContext', () => {
   });
 
   it('persists state across unmount and remount', async () => {
-    const onComplete = vi.fn();
-
     const Container = () => {
       const [show, setShow] = useState(true);
       return (
         <DeletionProvider>
-          {show && <TestComponent taskId={1} onComplete={onComplete} />}
+          {show && <TestComponent taskId={1} />}
           <button data-testid="toggle" onClick={() => setShow(!show)}>
             Toggle
           </button>

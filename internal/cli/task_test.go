@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,6 +85,7 @@ func TestTaskCommands(t *testing.T) {
 		assert.Contains(t, b.String(), "ID:")
 		assert.Contains(t, b.String(), "Name:")
 		assert.Contains(t, b.String(), "Test Task")
+		assert.Regexp(t, `(?s)^ID:.*Created At:.*Updated At:`, b.String())
 	})
 
 	t.Run("Update", func(t *testing.T) {
@@ -96,6 +98,46 @@ func TestTaskCommands(t *testing.T) {
 		err := rootCmd.Execute()
 		assert.NoError(t, err)
 		assert.Contains(t, b.String(), "Task 1 updated")
+	})
+
+	t.Run("UpdateOnlyPassedFields", func(t *testing.T) {
+		setup()
+		run := func(args ...string) (string, error) {
+			// Cobra keeps flags marked as changed between executions.
+			taskUpdateCmd.Flags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
+			b := bytes.NewBufferString("")
+			rootCmd.SetOut(b)
+			rootCmd.SetErr(b)
+			rootCmd.SetArgs(args)
+			err := rootCmd.Execute()
+			return b.String(), err
+		}
+
+		_, err := run("task", "update", "1", "--name", "Renamed")
+		require.NoError(t, err)
+		out, err := run("task", "show", "1")
+		require.NoError(t, err)
+		assert.Contains(t, out, "Renamed")
+		assert.Contains(t, out, "My Task")
+
+		_, err = run("task", "update", "1", "--desc", "")
+		require.NoError(t, err)
+		out, err = run("task", "show", "1")
+		require.NoError(t, err)
+		assert.NotContains(t, out, "My Task")
+
+		_, err = run("task", "update", "1", "--type", "bug")
+		require.NoError(t, err)
+		out, err = run("task", "show", "1")
+		require.NoError(t, err)
+		assert.Regexp(t, `Type:\s+bug`, out)
+
+		out, err = run("task", "update", "1")
+		require.NoError(t, err)
+		assert.Equal(t, "Nothing to update.\n", out)
+
+		_, err = run("task", "update", "999")
+		assert.ErrorContains(t, err, "task not found: 999")
 	})
 
 	t.Run("Rm", func(t *testing.T) {

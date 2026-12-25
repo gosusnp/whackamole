@@ -155,36 +155,22 @@ var taskUpdateCmd = &cobra.Command{
 		history := db.NewHistoryStore(database)
 		store := db.NewTaskStore(database, history)
 
-		current, err := store.Get(types.TaskID(id))
-		if err != nil {
+		// Patch only the flags passed, so a parallel change to another field is kept.
+		updates := map[string]interface{}{}
+		for flag, field := range map[string]string{"name": "name", "desc": "description", "type": "type", "status": "status"} {
+			if cmd.Flags().Changed(flag) {
+				updates[field], _ = cmd.Flags().GetString(flag)
+			}
+		}
+
+		if _, err := store.Patch(types.TaskID(id), updates); err != nil {
 			return err
 		}
 
-		name := current.Name
-		if cmd.Flags().Changed("name") {
-			name, _ = cmd.Flags().GetString("name")
-		}
-
-		desc := current.Description
-		if cmd.Flags().Changed("desc") {
-			desc, _ = cmd.Flags().GetString("desc")
-		}
-
-		tType := current.Type
-		if cmd.Flags().Changed("type") {
-			tTypeStr, _ := cmd.Flags().GetString("type")
-			tType = types.TaskType(tTypeStr)
-		}
-
-		status := current.Status
-		if cmd.Flags().Changed("status") {
-			statusStr, _ := cmd.Flags().GetString("status")
-			status = types.TaskStatus(statusStr)
-		}
-
-		_, err = store.Update(types.TaskID(id), name, desc, tType, status)
-		if err != nil {
-			return err
+		// Patch has still run, so a missing task is reported.
+		if len(updates) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "Nothing to update.")
+			return nil
 		}
 
 		fmt.Fprintf(cmd.OutOrStdout(), "Task %d updated.\n", id)
@@ -223,7 +209,7 @@ var taskShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "Type:\t%s\n", t.Type)
 		fmt.Fprintf(w, "Status:\t%s\n", t.Status)
 		fmt.Fprintf(w, "Created At:\t%s\n", t.CreatedAt.Format("2006-01-02 15:04:05"))
-		fmt.Fprintf(cmd.OutOrStdout(), "Updated At:\t%s\n", t.UpdatedAt.Format("2006-01-02 15:04:05"))
+		fmt.Fprintf(w, "Updated At:\t%s\n", t.UpdatedAt.Format("2006-01-02 15:04:05"))
 		w.Flush()
 		return nil
 	},
