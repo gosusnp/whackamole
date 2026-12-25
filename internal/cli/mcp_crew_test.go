@@ -236,12 +236,22 @@ func TestCheckerSettings(t *testing.T) {
 			"mcp__whackamole__add_finding",
 			"mcp__whackamole__update_finding",
 		}, allow)
+		require.Greater(t, len(deny), 4)
 		assert.Equal(t, []string{
 			"Edit(/" + dir + "/**)",
 			"NotebookEdit",
 			"mcp__whackamole__update_task",
 			"mcp__whackamole__remove_task",
-		}, deny)
+		}, deny[:4])
+
+		var want []string
+		for _, verb := range []string{
+			"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
+			"push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch",
+		} {
+			want = append(want, "Bash(git "+verb+" *)", "Bash(git -* "+verb+")", "Bash(git -* "+verb+" *)")
+		}
+		assert.Equal(t, want, deny[4:])
 	})
 
 	t.Run("denies every worktree, from a subdirectory of one", func(t *testing.T) {

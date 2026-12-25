@@ -59,16 +59,40 @@ var checkerTools = []string{
 	"mcp__whackamole__update_finding",
 }
 
+// checkerDeniedGit are common git subcommands that change the files, the index
+// or the history, or publish them. The list is not complete.
+var checkerDeniedGit = []string{
+	"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
+	"push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch",
+}
+
+// gitRules returns the permission rules matching the git subcommand verb, with
+// or without options before it, such as -C. A guard against mistakes, not a
+// boundary: an alias or another way of running git gets past them.
+func gitRules(verb string) []string {
+	// A single trailing * also matches the bare command. With two it does not,
+	// hence the last two rules.
+	return []string{
+		"Bash(git " + verb + " *)",
+		"Bash(git -* " + verb + ")",
+		"Bash(git -* " + verb + " *)",
+	}
+}
+
 // checkerSettings returns the --settings value of a checker working in cwd. It
 // pre-approves checkerTools, and denies changing the project's files or its
-// tasks. A deny beats any allow rule of the user or the project. Files outside
-// the project, such as temporary ones, are left to the usual rules.
+// tasks, and the git subcommands of checkerDeniedGit. A deny beats any allow
+// rule of the user or the project. Files outside the project, such as temporary
+// ones, are left to the usual rules.
 func checkerSettings(ctx context.Context, cwd string) (string, error) {
 	var deny []string
 	for _, dir := range projectDirs(ctx, cwd) {
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
 	}
 	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task", "mcp__whackamole__remove_task")
+	for _, verb := range checkerDeniedGit {
+		deny = append(deny, gitRules(verb)...)
+	}
 
 	settings, err := json.Marshal(map[string]any{"permissions": map[string][]string{
 		"allow": checkerTools,
