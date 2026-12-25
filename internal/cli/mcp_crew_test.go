@@ -100,7 +100,9 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, `started in the background, message "p1-1-reviewer"`)
 
 		calls := read(f, "calls")
-		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n")
+		settings, err := checkerSettings(t.Context(), f.dir)
+		require.NoError(t, err)
+		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
 		assert.Contains(t, calls, `call register_session with taskId 1 and role "reviewer"`)
 		assert.NotContains(t, calls, "skip-permissions")
@@ -134,7 +136,8 @@ func TestOpenCrew(t *testing.T) {
 
 	t.Run("wakes a stopped session", func(t *testing.T) {
 		f := setup(t)
-		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
+		own := t.TempDir()
+		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", own)
 		require.NoError(t, err)
 		list(t, f, "agents.json", stopped)
 		list(t, f, "after.json", reviewer)
@@ -142,7 +145,12 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, "woken")
-		assert.Equal(t, "--bg\n--resume\nreviewer-session\n", read(f, "calls"))
+		settings, err := checkerSettings(t.Context(), own)
+		require.NoError(t, err)
+		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--settings\n"+settings+"\n", read(f, "calls"))
+		resolved, err := filepath.EvalSymlinks(own)
+		require.NoError(t, err)
+		assert.Equal(t, resolved+"\n", read(f, "pwd"))
 	})
 
 	t.Run("does not replace a session that cannot be woken", func(t *testing.T) {
@@ -195,4 +203,103 @@ func TestOpenCrew(t *testing.T) {
 		}
 		assert.Empty(t, read(f, "calls"))
 	})
+}
+
+func TestCheckerSettings(t *testing.T) {
+	rules := func(t *testing.T, cwd string) (allow, deny []string) {
+		settings, err := checkerSettings(t.Context(), cwd)
+		require.NoError(t, err)
+		var parsed struct {
+			Permissions struct{ Allow, Deny []string }
+		}
+		require.NoError(t, json.Unmarshal([]byte(settings), &parsed))
+		return parsed.Permissions.Allow, parsed.Permissions.Deny
+	}
+	tempDir := func(t *testing.T) string {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		return dir
+	}
+	git := func(t *testing.T, dir string, args ...string) {
+		_, err := runGit(t.Context(), dir, args...)
+		require.NoError(t, err)
+	}
+
+	t.Run("outside a repository", func(t *testing.T) {
+		dir := tempDir(t)
+		allow, deny := rules(t, dir)
+		assert.Equal(t, []string{
+			"mcp__whackamole__register_session",
+			"mcp__whackamole__show_task",
+			"mcp__whackamole__find_crew",
+			"mcp__whackamole__list_findings",
+			"mcp__whackamole__add_finding",
+			"mcp__whackamole__update_finding",
+		}, allow)
+		assert.Equal(t, []string{
+			"Edit(/" + dir + "/**)",
+			"NotebookEdit",
+			"mcp__whackamole__update_task",
+			"mcp__whackamole__remove_task",
+		}, deny)
+	})
+
+	t.Run("denies every worktree, from a subdirectory of one", func(t *testing.T) {
+		main, linked := tempDir(t), filepath.Join(tempDir(t), "linked")
+		git(t, main, "init", "-q")
+		git(t, main, "-c", "user.name=t", "-c", "user.email=t@example.com",
+			"-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "init")
+		git(t, main, "worktree", "add", "-q", linked)
+		sub := filepath.Join(linked, "sub")
+		require.NoError(t, os.Mkdir(sub, 0o700))
+
+		_, deny := rules(t, sub)
+		assert.Contains(t, deny, "Edit(/"+main+"/**)")
+		assert.Contains(t, deny, "Edit(/"+linked+"/**)")
+	})
+
+	t.Run("denies a checkout whose git directory is elsewhere", func(t *testing.T) {
+		checkout, gitDir := tempDir(t), filepath.Join(tempDir(t), "git")
+		git(t, checkout, "init", "-q", "--separate-git-dir", gitDir)
+		sub := filepath.Join(checkout, "sub")
+		require.NoError(t, os.Mkdir(sub, 0o700))
+
+		_, deny := rules(t, sub)
+		assert.Contains(t, deny, "Edit(/"+checkout+"/**)")
+	})
+
+	t.Run("ignores an inherited GIT_DIR", func(t *testing.T) {
+		checkout, other := tempDir(t), tempDir(t)
+		git(t, checkout, "init", "-q")
+		git(t, other, "init", "-q")
+		t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+		t.Setenv("GIT_WORK_TREE", other)
+
+		_, deny := rules(t, checkout)
+		assert.Contains(t, deny, "Edit(/"+checkout+"/**)")
+		assert.NotContains(t, deny, "Edit(/"+other+"/**)")
+	})
+
+	t.Run("resolves a symlinked directory", func(t *testing.T) {
+		dir, link := tempDir(t), filepath.Join(t.TempDir(), "link")
+		require.NoError(t, os.Symlink(dir, link))
+
+		_, deny := rules(t, link)
+		assert.Contains(t, deny, "Edit(/"+dir+"/**)")
+	})
+}
+
+func TestEditRule(t *testing.T) {
+	for _, tc := range []struct {
+		dir     string
+		windows bool
+		want    string
+	}{
+		{"/home/x/proj", false, "Edit(//home/x/proj/**)"},
+		{`/x/a [b] c\d`, false, "Edit(//x/a ?b? c?d/**)"},
+		{`C:\Users\x\proj`, true, "Edit(//c/Users/x/proj/**)"},
+		{"D:/work/[id]", true, "Edit(//d/work/?id?/**)"},
+	} {
+		assert.Equal(t, tc.want, editRule(tc.dir, tc.windows), tc.dir)
+	}
 }

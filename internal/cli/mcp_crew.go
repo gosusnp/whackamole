@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,93 @@ type claudeSession struct {
 	Name      string          `json:"name"`
 	Cwd       string          `json:"cwd"`
 	PID       int             `json:"pid"` // zero when the session is stopped
+}
+
+// checkerTools are the whack tools a checker runs without a prompt. Do not
+// allow the whole server: it can change and remove tasks.
+var checkerTools = []string{
+	"mcp__whackamole__register_session",
+	"mcp__whackamole__show_task",
+	"mcp__whackamole__find_crew",
+	"mcp__whackamole__list_findings",
+	"mcp__whackamole__add_finding",
+	"mcp__whackamole__update_finding",
+}
+
+// checkerSettings returns the --settings value of a checker working in cwd. It
+// pre-approves checkerTools, and denies changing the project's files or its
+// tasks. A deny beats any allow rule of the user or the project. Files outside
+// the project, such as temporary ones, are left to the usual rules.
+func checkerSettings(ctx context.Context, cwd string) (string, error) {
+	var deny []string
+	for _, dir := range projectDirs(ctx, cwd) {
+		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
+	}
+	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task", "mcp__whackamole__remove_task")
+
+	settings, err := json.Marshal(map[string]any{"permissions": map[string][]string{
+		"allow": checkerTools,
+		"deny":  deny,
+	}})
+	if err != nil {
+		return "", fmt.Errorf("failed to write the permission settings: %w", err)
+	}
+	return string(settings), nil
+}
+
+// projectDirs returns cwd, the root of the checkout that holds it, and every
+// worktree of its repository. Only cwd if git cannot tell.
+func projectDirs(ctx context.Context, cwd string) []string {
+	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = resolved
+	}
+	dirs := []string{cwd}
+	add := func(dir string) {
+		if dir = filepath.Clean(dir); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	// In a submodule, or with --separate-git-dir, the list names the git
+	// directory rather than the checkout.
+	if out, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel"); err == nil {
+		add(strings.TrimRight(out, "\r\n"))
+	}
+	if out, err := runGit(ctx, cwd, "worktree", "list", "--porcelain"); err == nil {
+		for line := range strings.Lines(out) {
+			if dir, found := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "worktree "); found {
+				add(dir)
+			}
+		}
+	}
+	return dirs
+}
+
+// runGit runs git on the repository that holds dir and returns its standard
+// output.
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// A hook's GIT_DIR and the like would point git at another repository.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, "GIT_")
+	})
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+// editRule returns the permission rule matching every file under the absolute
+// path dir.
+func editRule(dir string, windows bool) string {
+	if windows {
+		// Claude Code matches C:\dir as /c/dir.
+		dir = strings.ReplaceAll(dir, `\`, "/")
+		if drive, rest, found := strings.Cut(dir, ":"); found {
+			dir = "/" + strings.ToLower(drive) + rest
+		}
+	}
+	// The path is a pattern, in which these would not match themselves.
+	dir = strings.NewReplacer("[", "?", "]", "?", `\`, "?").Replace(dir)
+	// The leading slash makes it "//", an absolute path.
+	return "Edit(/" + dir + "/**)"
 }
 
 // runClaude runs the claude CLI in dir and returns its standard output.
@@ -204,7 +293,11 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 	}
 
 	if registered != nil {
-		if _, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID)); err != nil {
+		settings, err := checkerSettings(ctx, registered.Cwd)
+		if err != nil {
+			return "", err
+		}
+		if _, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID), "--settings", settings); err != nil {
 			return "", wakeError(taskID, role, err)
 		}
 		s, err := awaitSession(ctx, byID(registered.SessionID))
@@ -230,7 +323,12 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 	if err != nil {
 		return "", err
 	}
-	if _, err := runClaude(ctx, caller.cwd, "--bg", "-n", name, "--permission-mode", "default", brief); err != nil {
+	settings, err := checkerSettings(ctx, caller.cwd)
+	if err != nil {
+		return "", err
+	}
+	if _, err := runClaude(ctx, caller.cwd, "--bg", "-n", name, "--permission-mode", "default",
+		"--settings", settings, brief); err != nil {
 		return "", err
 	}
 	s, err = awaitSession(ctx, byName(name))
