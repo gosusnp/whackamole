@@ -16,10 +16,10 @@ import (
 
 func addFindingTools(s *server.MCPServer, store *db.FindingStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("add_finding",
-		mcp.WithDescription("Record a review finding on a task (reviewer or ux only). Returns its ID. Record it before messaging anyone about it. "+
+		mcp.WithDescription("Record a review finding on a task (reviewer, ux or security only). Returns its ID. Record it before messaging anyone about it. "+
 			"Needs your session registered for your role with register_session."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
-		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (reviewer or ux)")),
+		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (reviewer, ux or security)")),
 		mcp.WithString("kind", mcp.Required(), mcp.Description("blocker, suggestion, nit or question")),
 		mcp.WithString("where", mcp.Description("File and symbol (not line numbers, which move). Leave out if the finding has none.")),
 		mcp.WithString("what", mcp.Required(), mcp.Description("The problem, why it matters and a suggested fix")),
@@ -42,7 +42,7 @@ func addFindingTools(s *server.MCPServer, store *db.FindingStore, caller callerS
 			"Applies completely or not at all."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The finding ID, such as B1")),
-		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (coder, reviewer or ux)")),
+		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (coder, reviewer, ux or security)")),
 		mcp.WithString("state", mcp.Description("open, fixed, declined or closed")),
 		mcp.WithString("note", mcp.Description("Your reason or comment; replaces your previous note")),
 		mcp.WithString("userQuestion", mcp.Description("A question for the user (owner only)")),

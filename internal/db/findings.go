@@ -57,8 +57,8 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	if err != nil {
 		return nil, err
 	}
-	if role != types.RoleReviewer && role != types.RoleUX {
-		return nil, fmt.Errorf("only the reviewer or ux can add findings, not the %s", role)
+	if role != types.RoleReviewer && role != types.RoleUX && role != types.RoleSecurity {
+		return nil, fmt.Errorf("only the reviewer, ux or security can add findings, not the %s", role)
 	}
 	kind, err := types.ParseFindingKind(string(in.Kind))
 	if err != nil {

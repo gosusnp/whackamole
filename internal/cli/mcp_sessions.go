@@ -33,7 +33,7 @@ func addSessionTools(s *server.MCPServer, store *db.SessionStore, caller callerS
 			"Call this when you start work on a task: as coder, unless you were asked to take another role. Returns the rules for your role. "+
 			"Refused if another session holds the role: only the user can release it."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
-		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (coder, reviewer or ux)")),
+		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (coder, reviewer, ux or security)")),
 	), registerSessionHandler(store, caller))
 
 	s.AddTool(mcp.NewTool("find_crew",

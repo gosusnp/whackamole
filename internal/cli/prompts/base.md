@@ -24,7 +24,7 @@ Ask when:
 - Users will notice a change in behaviour or UX that they did not ask for.
 - It introduces a new pattern or breaks an established convention.
 - A test or lint would be skipped, or a known failure shipped.
-- The coder and a checker (reviewer or ux) still disagree after one exchange, or are out of fix rounds.
+- The coder and a checker still disagree after one exchange, or are out of fix rounds.
 
 Do not ask again about what the task or the user already approved, unless the work goes beyond it. Decide the rest yourselves: nits, naming, small fixes, missing tests, error messages, comments, docs, and bugs within the task.
 
@@ -33,7 +33,9 @@ Guard against scope creep: do not fix a bug that was there before the change. Re
 Every question comes with the options and your recommendation.
 
 **Findings**
-- A finding has a kind: `blocker` (bug, security issue or breakage), `suggestion` (worthwhile improvement), `nit` (minor), or `question`.
+- A finding has a kind: `blocker` (bug, concrete security risk or breakage), `suggestion` (worthwhile improvement), `nit` (minor), or `question`.
+- A concrete security risk in the change must be addressed: it is a `blocker`, whoever finds it, and only the user can accept it: ask them before it is closed as declined or withdrawn for that reason. A minor or unlikely one is not a blocker and needs no question.
+- A vulnerability that was there before the change is not a finding and is not fixed in this task. Message the coder at once with where it is, the attack and a suggested new task, so the user hears of it.
 - Whoever adds it owns it. The assignee fixes or declines it. Only the owner closes it.
 - States: `open`, then `fixed` or `declined`, then `closed`. The owner can reopen it.
 - Read findings with `list_findings`. Pass your own role when you write one; you can only act under it.
