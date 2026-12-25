@@ -24,9 +24,18 @@ var staticFS embed.FS
 var uiCmd = &cobra.Command{
 	Use:   "ui",
 	Short: "Start the web UI",
-	Long:  `Start the embedded web user interface to manage tasks and projects visually.`,
+	Long: `Start the embedded web user interface to manage tasks and projects visually.
+
+The UI has no authentication. It listens on this machine only and answers to
+localhost, 127.0.0.1, ::1 and any name given with --allow-host. Whoever can reach
+an allowed name, for example through a reverse proxy, has full access.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetInt("port")
+		values, _ := cmd.Flags().GetStringArray("allow-host")
+		allowedHosts, err := parseAllowedHosts(values)
+		if err != nil {
+			return err
+		}
 		dbPath := getDBPath(cmd)
 
 		database, err := db.Open(dbPath)
@@ -35,17 +44,22 @@ var uiCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		mux, err := newUIServer(database)
+		handler, err := newUIServer(database, port, allowedHosts)
+		if err != nil {
+			return err
+		}
+
+		listeners, err := listenLoopback(port)
 		if err != nil {
 			return err
 		}
 
 		fmt.Fprintf(cmd.OutOrStdout(), "Starting UI on http://localhost:%d\n", port)
-		return http.ListenAndServe(fmt.Sprintf(":%d", port), mux)
+		return serve(listeners, handler)
 	},
 }
 
-func newUIServer(database *sql.DB) (http.Handler, error) {
+func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handler, error) {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		return nil, err
@@ -66,7 +80,7 @@ func newUIServer(database *sql.DB) (http.Handler, error) {
 	// Static File Server
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 
-	return mux, nil
+	return secureUIHandler(mux, port, allowedHosts), nil
 }
 
 func registerHistoryHandlers(mux *http.ServeMux, store *db.HistoryStore) {
@@ -359,4 +373,5 @@ func registerConfigHandlers(mux *http.ServeMux, store *db.ConfigStore) {
 func init() {
 	rootCmd.AddCommand(uiCmd)
 	uiCmd.Flags().IntP("port", "P", 8080, "Port to run the UI on")
+	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only")
 }

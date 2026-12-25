@@ -64,6 +64,8 @@ npm install
 npm run dev
 ```
 
+The dev server proxies `/api` to `http://127.0.0.1:8080`, so keep `./whack-dev ui` running on the default port alongside it. If 8080 is taken, run `./whack-dev ui -P 9000` and `WHACK_UI_PORT=9000 npm run dev`.
+
 ### Adding a New Element
 1. Define the component's semantic styles in `src/index.css` under `@layer components`.
 2. Create the component file in `src/components/ui/`.

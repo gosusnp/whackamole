@@ -62,6 +62,8 @@ whack ui             # opens at http://localhost:8080
 whack ui --port 9000 # use a different port
 ```
 
+The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access. A proxy should pass the `Host` header through unchanged.
+
 ---
 
 ## 🤖 Agent Configuration
