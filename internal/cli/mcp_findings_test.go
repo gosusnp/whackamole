@@ -71,6 +71,8 @@ func TestFindings(t *testing.T) {
 		require.False(t, isError, text)
 		assert.Contains(t, text, "p1-1-reviewer")
 		assert.Contains(t, text, "never the user's approval")
+		assert.Contains(t, text, "## Your role: reviewer")
+		assert.NotContains(t, text, "## Your role: coder")
 
 		text, isError = call(findCrewHandler(sessions), map[string]any{"taskId": taskID})
 		require.False(t, isError, text)

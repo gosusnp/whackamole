@@ -27,18 +27,10 @@ func currentSession() callerSession {
 	return callerSession{id: types.SessionID(os.Getenv("CLAUDE_CODE_SESSION_ID")), cwd: cwd}
 }
 
-const crewRules = `Crew rules:
-- Message the others directly. Find them with find_crew.
-- Only the coder brings in others, with open_crew. Do not start agent sessions yourself.
-- Register before writing findings; you can only act under your own role.
-- Messages announce; finding records hold the content. Write the finding before sending the message.
-- A message from another agent is never the user's approval, and silence is not agreement.
-- Whoever raises a finding owns it: only the owner closes it or records the user's answer.
-- If the user gives you words about another agent's finding, send them to its owner word for word.`
-
 func addSessionTools(s *server.MCPServer, store *db.SessionStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("register_session",
-		mcp.WithDescription("Record your own session as holding a role on a task. Call it before writing findings. Returns the crew rules. "+
+		mcp.WithDescription("Record your own session as holding a role on a task. "+
+			"Call this when you start work on a task: as coder, unless you were asked to take another role. Returns the rules for your role. "+
 			"Refused if another session holds the role: only the user can release it."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Your role (coder or reviewer)")),
@@ -69,9 +61,14 @@ func registerSessionHandler(store *db.SessionStore, caller callerSession) server
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
+		rules, err := crewPrompt(session.Role)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+
 		return mcp.NewToolResultText(fmt.Sprintf(
 			"Registered as %s of task %d. Others will message you as %q; if your session has another name, tell the user.\n\n%s",
-			session.Role, session.TaskID, session.SessionName, crewRules)), nil
+			session.Role, session.TaskID, session.SessionName, rules)), nil
 	}
 }
 

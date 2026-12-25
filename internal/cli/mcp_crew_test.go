@@ -98,11 +98,11 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, `started in the background, message "p1-1-reviewer"`)
-		assert.Contains(t, text, "stop editing until it replies")
 
 		calls := read(f, "calls")
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
+		assert.Contains(t, calls, `call register_session with taskId 1 and role "reviewer"`)
 		assert.NotContains(t, calls, "skip-permissions")
 		assert.Equal(t, "unset\n", read(f, "token"))
 
