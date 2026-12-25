@@ -155,7 +155,7 @@ func printFindings(w io.Writer, taskID types.TaskID, findings []types.Finding) {
 		field("Owner note", f.OwnerNote)
 		field("Question", f.UserQuestion)
 		if f.UserAnswer != "" {
-			field(fmt.Sprintf("Your answer (via %s)", f.AnsweredBy), f.UserAnswer)
+			field(fmt.Sprintf("Your answer (via %s)", f.Owner), f.UserAnswer)
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 // list with after.json.
 const fakeClaude = `#!/bin/sh
 if [ "$1" = agents ]; then
+	echo agents >> "$FAKE_DIR/listings"
 	cat "$FAKE_DIR/agents.json"
 	exit
 fi
@@ -181,6 +182,30 @@ func TestOpenCrew(t *testing.T) {
 		require.False(t, isError, text)
 		assert.Contains(t, text, "not the registered session")
 		assert.Empty(t, read(f, "calls"))
+	})
+
+	t.Run("lists sessions once unless it starts one", func(t *testing.T) {
+		f := setup(t)
+		ux := claudeSession{SessionID: "ux-session", Name: "p1-1-ux", PID: 3}
+		list(t, f, "agents.json", coderSession, reviewer, ux)
+
+		text, isError := f.open("coder-session", "reviewer", "ux")
+		require.False(t, isError, text)
+		assert.Equal(t, "agents\n", read(f, "listings"))
+	})
+
+	t.Run("reports the roles handled before a failure", func(t *testing.T) {
+		f := setup(t)
+		list(t, f, "agents.json", reviewer)
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail"), nil, 0o600))
+
+		text, isError := f.open("coder-session", "reviewer", "ux", "security", "prompt")
+		assert.True(t, isError)
+		assert.Contains(t, text, `reviewer: already running but not registered yet, message "p1-1-reviewer"`)
+		assert.Contains(t, text, "\nux: claude --bg failed")
+		assert.Contains(t, text, "\nnot tried: security, prompt")
+		assert.NotContains(t, text, "Your role")
+		assert.NotContains(t, text, "permissions")
 	})
 
 	t.Run("guardrails", func(t *testing.T) {

@@ -219,7 +219,7 @@ func (s *FindingStoreTestSuite) TestUserQuestion() {
 	_, err = s.update(id, FindingUpdate{Role: types.RoleCoder, UserAnswer: "because"})
 	s.ErrorContains(err, "only the owner (reviewer) can record")
 	f := s.mustUpdate(id, FindingUpdate{Role: types.RoleReviewer, UserAnswer: "because"})
-	s.Equal(types.RoleReviewer, f.AnsweredBy)
+	s.Equal("because", f.UserAnswer)
 	waiting, err = s.store.List(s.task.ID, FindingFilter{NeedsUser: &needs})
 	s.NoError(err)
 	s.Empty(waiting)

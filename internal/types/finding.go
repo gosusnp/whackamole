@@ -5,6 +5,7 @@ package types
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,13 +70,29 @@ const (
 	RolePrompt    Role = "prompt"    // text that agents read: advises and checks
 )
 
-func ParseRole(s string) (Role, error) {
-	switch role := Role(strings.ToLower(strings.TrimSpace(s))); role {
-	case RoleCoder, RoleReviewer, RoleUX, RoleSecurity, RoleArchitect, RolePrompt:
-		return role, nil
-	default:
-		return "", fmt.Errorf("invalid role: %q (coder, reviewer, ux, security, architect, prompt)", s)
+var (
+	// CheckerRoles review the coder's work: they may add findings, and the coder
+	// may start them. A new role is not one unless it is listed here.
+	CheckerRoles = []Role{RoleReviewer, RoleUX, RoleSecurity, RoleArchitect, RolePrompt}
+	// Roles is every role.
+	Roles = append([]Role{RoleCoder}, CheckerRoles...)
+)
+
+// JoinRoles lists roles for a message.
+func JoinRoles(roles []Role) string {
+	names := make([]string, len(roles))
+	for i, role := range roles {
+		names[i] = string(role)
 	}
+	return strings.Join(names, ", ")
+}
+
+func ParseRole(s string) (Role, error) {
+	role := Role(strings.ToLower(strings.TrimSpace(s)))
+	if !slices.Contains(Roles, role) {
+		return "", fmt.Errorf("invalid role: %q (%s)", s, JoinRoles(Roles))
+	}
+	return role, nil
 }
 
 type FindingState string
@@ -119,7 +136,6 @@ type Finding struct {
 	AssigneeNote string            `json:"assigneeNote,omitempty"`
 	UserQuestion string            `json:"userQuestion,omitempty"`
 	UserAnswer   string            `json:"userAnswer,omitempty"`
-	AnsweredBy   Role              `json:"answeredBy,omitempty"`
 	CreatedAt    time.Time         `json:"createdAt"`
 	UpdatedAt    time.Time         `json:"updatedAt"`
 }

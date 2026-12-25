@@ -13,10 +13,7 @@ import (
 )
 
 const findingColumns = "task_id, kind, seq, owner, assignee, from_user, location, what, state, resolution, " +
-	"owner_note, assignee_note, user_question, user_answer, answered_by, created_at, updated_at"
-
-// checkerRoles may add findings.
-var checkerRoles = []types.Role{types.RoleReviewer, types.RoleUX, types.RoleSecurity, types.RoleArchitect, types.RolePrompt}
+	"owner_note, assignee_note, user_question, user_answer, created_at, updated_at"
 
 type FindingStore struct {
 	db *sql.DB
@@ -61,7 +58,7 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(checkerRoles, role) {
+	if !slices.Contains(types.CheckerRoles, role) {
 		return nil, fmt.Errorf("the %s cannot add findings", role)
 	}
 	kind, err := types.ParseFindingKind(string(in.Kind))
@@ -205,8 +202,8 @@ func (s *FindingStore) Update(taskID types.TaskID, id types.FindingID, in Findin
 		return nil, err
 	}
 	_, err = tx.Exec(`UPDATE findings SET state = ?, resolution = ?, owner_note = ?, assignee_note = ?,
-		user_question = ?, user_answer = ?, answered_by = ? WHERE task_id = ? AND kind = ? AND seq = ?`,
-		f.State, f.Resolution, f.OwnerNote, f.AssigneeNote, f.UserQuestion, f.UserAnswer, f.AnsweredBy, taskID, kind, seq)
+		user_question = ?, user_answer = ? WHERE task_id = ? AND kind = ? AND seq = ?`,
+		f.State, f.Resolution, f.OwnerNote, f.AssigneeNote, f.UserQuestion, f.UserAnswer, taskID, kind, seq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update finding: %w", err)
 	}
@@ -234,7 +231,6 @@ func applyFindingUpdate(f *types.Finding, in FindingUpdate) error {
 			return fmt.Errorf("no question is waiting for an answer")
 		}
 		f.UserAnswer = in.UserAnswer
-		f.AnsweredBy = in.Role
 	}
 
 	if in.Note != "" {
@@ -367,7 +363,7 @@ func scanFinding(row rowScanner) (*types.Finding, error) {
 	var f types.Finding
 	var seq int
 	err := row.Scan(&f.TaskID, &f.Kind, &seq, &f.Owner, &f.Assignee, &f.FromUser, &f.Location, &f.What, &f.State, &f.Resolution,
-		&f.OwnerNote, &f.AssigneeNote, &f.UserQuestion, &f.UserAnswer, &f.AnsweredBy, &f.CreatedAt, &f.UpdatedAt)
+		&f.OwnerNote, &f.AssigneeNote, &f.UserQuestion, &f.UserAnswer, &f.CreatedAt, &f.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}

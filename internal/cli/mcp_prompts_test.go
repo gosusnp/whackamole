@@ -17,7 +17,7 @@ import (
 )
 
 func TestCrewPrompt(t *testing.T) {
-	for _, role := range []types.Role{types.RoleCoder, types.RoleReviewer, types.RoleUX, types.RoleSecurity, types.RoleArchitect, types.RolePrompt} {
+	for _, role := range types.Roles {
 		rules, err := crewPrompt(role)
 		require.NoError(t, err)
 		assert.Contains(t, rules, "## Crew rules")
@@ -26,8 +26,10 @@ func TestCrewPrompt(t *testing.T) {
 		assert.Equal(t, role != types.RoleCoder, strings.Contains(rules, "## Checkers"))
 	}
 
-	_, err := crewPrompt("refactoring")
-	assert.Error(t, err)
+	for _, role := range []types.Role{"refactoring", "base", "checker", "brief", "instructions"} {
+		_, err := crewPrompt(role)
+		assert.Error(t, err, role)
+	}
 }
 
 func TestServerInstructions(t *testing.T) {

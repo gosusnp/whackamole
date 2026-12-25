@@ -182,17 +182,34 @@ func runClaude(ctx context.Context, dir string, args ...string) ([]byte, error) 
 	return []byte(stdout.String()), nil
 }
 
-// runningSession returns the first running session that matches, or nil.
-func runningSession(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
+// sessionList is the listing of claude sessions, read when first needed. Use one
+// per call, as sessions change between calls.
+type sessionList struct {
+	sessions []claudeSession
+	read     bool
+}
+
+func (l *sessionList) refresh(ctx context.Context) error {
 	out, err := runClaude(ctx, "", "agents", "--json", "--all")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var sessions []claudeSession
 	if err := json.Unmarshal(out, &sessions); err != nil {
-		return nil, fmt.Errorf("failed to read claude sessions: %w", err)
+		return fmt.Errorf("failed to read claude sessions: %w", err)
 	}
-	for _, s := range sessions {
+	l.sessions, l.read = sessions, true
+	return nil
+}
+
+// running returns the first running session that matches, or nil.
+func (l *sessionList) running(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
+	if !l.read {
+		if err := l.refresh(ctx); err != nil {
+			return nil, err
+		}
+	}
+	for _, s := range l.sessions {
 		if s.PID != 0 && match(s) {
 			return &s, nil
 		}
@@ -200,11 +217,14 @@ func runningSession(ctx context.Context, match func(claudeSession) bool) (*claud
 	return nil, nil
 }
 
-// awaitSession is runningSession for a session that was just started and may not
-// be listed yet.
-func awaitSession(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
+// await is running for a session that was just started or woken and may not be
+// listed yet. It reads the listing again.
+func (l *sessionList) await(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
 	for attempt := 1; ; attempt++ {
-		s, err := runningSession(ctx, match)
+		if err := l.refresh(ctx); err != nil {
+			return nil, err
+		}
+		s, err := l.running(ctx, match)
 		if err != nil || s != nil {
 			return s, err
 		}
@@ -232,7 +252,7 @@ func addCrewTools(s *server.MCPServer, store *db.SessionStore, caller callerSess
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
 			"or starts a background one. Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
-		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in (reviewer, ux, security, architect, prompt)")),
+		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
 	), openCrewHandler(store, caller))
 }
 
@@ -260,10 +280,16 @@ func openCrewHandler(store *db.SessionStore, caller callerSession) server.ToolHa
 		}
 
 		var lines []string
-		for _, role := range roles {
-			line, err := openRole(ctx, store, caller, id, role)
+		var sessions sessionList
+		for i, role := range roles {
+			line, err := openRole(ctx, store, &sessions, caller, id, role)
 			if err != nil {
-				return mcp.NewToolResultError(fmt.Sprintf("%s: %v", role, err)), nil
+				// Keep the lines of the roles already handled: they are running.
+				lines = append(lines, fmt.Sprintf("%s: %v", role, err))
+				if rest := roles[i+1:]; len(rest) > 0 {
+					lines = append(lines, "not tried: "+types.JoinRoles(rest))
+				}
+				return mcp.NewToolResultError(strings.Join(lines, "\n")), nil
 			}
 			lines = append(lines, fmt.Sprintf("%s: %s", role, line))
 		}
@@ -273,7 +299,7 @@ func openCrewHandler(store *db.SessionStore, caller callerSession) server.ToolHa
 }
 
 // openRole makes sure one session is running for role, and says how to reach it.
-func openRole(ctx context.Context, store *db.SessionStore, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
+func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
 	crew, err := store.List(taskID)
 	if err != nil {
 		return "", err
@@ -293,7 +319,7 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 	}
 
 	if registered != nil {
-		s, err := runningSession(ctx, byID(registered.SessionID))
+		s, err := sessions.running(ctx, byID(registered.SessionID))
 		if err != nil {
 			return "", err
 		}
@@ -304,7 +330,7 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 
 	// A session under the role's name that is not registered: started by hand,
 	// or its ID changed. Starting or waking another would duplicate it.
-	s, err := runningSession(ctx, byName(name))
+	s, err := sessions.running(ctx, byName(name))
 	if err != nil {
 		return "", err
 	}
@@ -324,7 +350,7 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 		if _, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID), "--settings", settings); err != nil {
 			return "", wakeError(taskID, role, err)
 		}
-		s, err := awaitSession(ctx, byID(registered.SessionID))
+		s, err := sessions.await(ctx, byID(registered.SessionID))
 		if err != nil {
 			return "", wakeError(taskID, role, err)
 		}
@@ -332,7 +358,7 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 	}
 
 	// The coder's session may not have the registered name.
-	self, err := runningSession(ctx, byID(caller.id))
+	self, err := sessions.running(ctx, byID(caller.id))
 	if err != nil {
 		return "", err
 	}
@@ -355,7 +381,7 @@ func openRole(ctx context.Context, store *db.SessionStore, caller callerSession,
 		"--settings", settings, brief); err != nil {
 		return "", err
 	}
-	s, err = awaitSession(ctx, byName(name))
+	s, err = sessions.await(ctx, byName(name))
 	if err != nil {
 		return "", err
 	}

@@ -8,7 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database/sqlite"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOpenCreatesDirectory(t *testing.T) {
@@ -61,4 +65,39 @@ func TestOpenSetsWALMode(t *testing.T) {
 	err = db.QueryRow("PRAGMA synchronous;").Scan(&synchronous)
 	assert.NoError(t, err)
 	assert.Equal(t, 1, synchronous) // 1 is NORMAL
+}
+
+func TestDropAnsweredByKeepsFindings(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	defer db.Close()
+
+	// Not closed: that would close db.
+	driver, err := sqlite.WithInstance(db, &sqlite.Config{})
+	require.NoError(t, err)
+	source, err := iofs.New(migrationsFS, "migrations")
+	require.NoError(t, err)
+	m, err := migrate.NewWithInstance("iofs", source, "sqlite", driver)
+	require.NoError(t, err)
+	require.NoError(t, m.Migrate(10))
+
+	_, err = db.Exec(`INSERT INTO projects (id, name, key) VALUES (1, 'p', 'p1');
+		INSERT INTO tasks (id, project_id, name, type, status) VALUES (1, 1, 't', 'feat', 'review');
+		INSERT INTO findings (task_id, kind, seq, owner, assignee, what, state, user_answer, answered_by)
+		VALUES (1, 'nit', 1, 'ux', 'coder', 'w', 'open', 'yes', 'ux'), (1, 'nit', 2, 'ux', 'coder', 'w', 'open', '', '')`)
+	require.NoError(t, err)
+
+	// The store reads the latest schema.
+	require.NoError(t, m.Up())
+	findings, err := NewFindingStore(db).List(1, FindingFilter{})
+	require.NoError(t, err)
+	require.Len(t, findings, 2)
+	assert.Equal(t, "yes", findings[0].UserAnswer)
+
+	require.NoError(t, m.Migrate(10))
+	var answered, unanswered string
+	require.NoError(t, db.QueryRow("SELECT answered_by FROM findings WHERE seq = 1").Scan(&answered))
+	require.NoError(t, db.QueryRow("SELECT answered_by FROM findings WHERE seq = 2").Scan(&unanswered))
+	assert.Equal(t, "ux", answered)
+	assert.Empty(t, unanswered)
 }
