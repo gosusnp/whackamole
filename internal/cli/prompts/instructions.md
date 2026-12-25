@@ -1,0 +1,1 @@
+Before you plan or change anything for a whack task, call register_session with its taskId and your role (coder, unless you were asked to take another) and follow the rules it returns. Reading, listing or adding tasks does not need it. If it is refused, tell the user. Call it again if you no longer have the rules, for example after compaction.

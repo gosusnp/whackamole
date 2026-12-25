@@ -90,11 +90,16 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 	configStore := db.NewConfigStore(database)
 	config, _ := configStore.GetConfig(types.ConfigKeyMCPInstructions)
+	var configured string
+	if config != nil {
+		configured = config.Value
+	}
+	caller := currentSession()
 
 	var options []server.ServerOption
 	options = append(options, server.WithLogging())
-	if config != nil && config.Value != "" {
-		options = append(options, server.WithInstructions(config.Value))
+	if instructions := serverInstructions(caller, configured); instructions != "" {
+		options = append(options, server.WithInstructions(instructions))
 	}
 
 	s := server.NewMCPServer(
@@ -107,7 +112,6 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	taskStore := db.NewTaskStore(database, history)
 	projectStore := db.NewProjectStore(database, history)
 	sessionStore := db.NewSessionStore(database)
-	caller := currentSession()
 
 	// List Tasks
 	s.AddTool(mcp.NewTool("list_tasks",
@@ -143,8 +147,8 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("name", mcp.Description("The new name of the task")),
 		mcp.WithString("description", mcp.Description("The new description of the task (supports Markdown)")),
-		mcp.WithString("type", mcp.Description("The new type of the task")),
-		mcp.WithString("status", mcp.Description("The new status of the task")),
+		mcp.WithString("type", mcp.Description("The new type of the task (feat, bug, docs, refactor, chore)")),
+		mcp.WithString("status", mcp.Description("The new status of the task (notStarted, inProgress, review, blocked, completed, closed)")),
 	), updateTaskHandler(taskStore))
 
 	// Remove Task

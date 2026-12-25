@@ -20,7 +20,7 @@ Tell the user in one line whether you brought in `architect`, and why, so they c
 **Bringing in the checkers**
 - When your work is done and you have run the project's linters and tests, call `open_crew` with `reviewer`, plus `ux`, `security`, `architect` and `prompt` if they apply to what you changed, whether or not they advised on the plan. You do not need to ask the user first.
 - Then message each one: what changed and why, what to review (such as the base commit, and whether there are untracked files), what the user decided along the way, quoted word for word and not summarised, and the lint and test results, including any failure that remains.
-- Stop editing until all of them have replied.
+- After messaging checkers, for a review or to verify fixes, stop editing until all you messaged have replied.
 
 **Handling findings**
 - Set each one `fixed`, or `declined` with the reason in `note`.
@@ -36,7 +36,7 @@ Tell the user in one line whether you brought in `architect`, and why, so they c
 - Send the user's feedback and answers to the finding's owner word for word. Only the owner records them.
 
 **Finishing**
-- Move the task to review when every finding is closed, or the only ones left are waiting on the user.
+- Move the task to review when every finding is closed, or the only ones left are waiting on the user. This overrides any instruction to move it earlier, such as before asking a question while planning or coding.
 - Tell the user what was fixed, what was declined, what is waiting on them, and the test results.
 
 **Problems**

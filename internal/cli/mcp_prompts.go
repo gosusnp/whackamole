@@ -30,6 +30,8 @@ var (
 	architectPrompt string
 	//go:embed prompts/prompt.md
 	promptRolePrompt string
+	//go:embed prompts/instructions.md
+	instructionsPrompt string
 	//go:embed prompts/brief.md
 	briefText string
 
@@ -63,6 +65,19 @@ func crewPrompt(role types.Role) (string, error) {
 		return "", fmt.Errorf("no prompt for role %q", role)
 	}
 	return strings.Join(parts, "\n"), nil
+}
+
+// serverInstructions returns what a session is told when it connects: how to
+// get its rules, then the user's configured instructions. Only a session that
+// can be identified can register, so others get the configured ones alone.
+func serverInstructions(caller callerSession, configured string) string {
+	if caller.id == "" {
+		return configured
+	}
+	if configured == "" {
+		return instructionsPrompt
+	}
+	return instructionsPrompt + "\n" + configured
 }
 
 func briefPrompt(data briefData) (string, error) {
