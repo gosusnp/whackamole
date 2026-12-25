@@ -112,6 +112,23 @@ func (s *FindingStoreTestSuite) TestAddAssignsTheCoder() {
 	s.Equal(types.RoleCoder, f.Assignee)
 }
 
+func (s *FindingStoreTestSuite) TestUXOwnsItsFindings() {
+	const uxSession = types.SessionID("ux-session")
+	_, err := NewSessionStore(s.db).Register(s.task.ID, types.RoleUX, uxSession, "")
+	s.Require().NoError(err)
+
+	f, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleUX, Kind: types.FindingKindNit, What: "label", SessionID: uxSession})
+	s.Require().NoError(err)
+	s.Equal(types.RoleUX, f.Owner)
+	s.Equal(types.RoleCoder, f.Assignee)
+
+	s.mustUpdate(f.ID, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed})
+	_, err = s.update(f.ID, FindingUpdate{Role: types.RoleReviewer, State: types.FindingStateClosed})
+	s.ErrorContains(err, "only the owner")
+	f = s.mustUpdate(f.ID, FindingUpdate{Role: types.RoleUX, State: types.FindingStateClosed, SessionID: uxSession})
+	s.Equal(types.FindingStateClosed, f.State)
+}
+
 func (s *FindingStoreTestSuite) TestAddValidation() {
 	valid := NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession}
 

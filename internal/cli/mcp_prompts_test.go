@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gosusnp/whackamole/internal/types"
@@ -12,11 +13,13 @@ import (
 )
 
 func TestCrewPrompt(t *testing.T) {
-	for _, role := range []types.Role{types.RoleCoder, types.RoleReviewer} {
+	for _, role := range []types.Role{types.RoleCoder, types.RoleReviewer, types.RoleUX} {
 		rules, err := crewPrompt(role)
 		require.NoError(t, err)
 		assert.Contains(t, rules, "## Crew rules")
 		assert.Contains(t, rules, "## Your role: "+string(role))
+		assert.Equal(t, 1, strings.Count(rules, "## Your role: "))
+		assert.Equal(t, role != types.RoleCoder, strings.Contains(rules, "## Checkers"))
 	}
 
 	_, err := crewPrompt("security")

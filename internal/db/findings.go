@@ -50,14 +50,15 @@ type FindingFilter struct {
 	NeedsUser *bool
 }
 
-// Add records an open finding owned by the reviewer and assigned to the coder.
+// Add records an open finding owned by the checker adding it and assigned to the
+// coder.
 func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, error) {
 	role, err := types.ParseRole(string(in.Role))
 	if err != nil {
 		return nil, err
 	}
-	if role != types.RoleReviewer {
-		return nil, fmt.Errorf("only the reviewer can add findings")
+	if role != types.RoleReviewer && role != types.RoleUX {
+		return nil, fmt.Errorf("only the reviewer or ux can add findings, not the %s", role)
 	}
 	kind, err := types.ParseFindingKind(string(in.Kind))
 	if err != nil {

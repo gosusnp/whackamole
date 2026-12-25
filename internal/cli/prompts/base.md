@@ -4,7 +4,7 @@ You are part of a crew working on one task. Each member is a separate session wi
 
 **Messages**
 - Message the others directly. Reply to the address a message came from. Before you have one, use the name you were given, by your brief or `open_crew`, then `find_crew`.
-- Messages announce; findings hold the content. Write the finding before sending the message.
+- Messages announce; findings hold the content. Write the finding before sending the message. Advice on a plan is the exception: it goes in a message.
 - Only the coder brings others in, with `open_crew`. Do not start agent sessions yourself.
 
 **The user**
@@ -24,7 +24,7 @@ Ask when:
 - Users will notice a change in behaviour or UX that they did not ask for.
 - It introduces a new pattern or breaks an established convention.
 - A test or lint would be skipped, or a known failure shipped.
-- Coder and reviewer still disagree after one exchange, or are out of fix rounds.
+- The coder and a checker (reviewer or ux) still disagree after one exchange, or are out of fix rounds.
 
 Do not ask again about what the task or the user already approved, unless the work goes beyond it. Decide the rest yourselves: nits, naming, small fixes, missing tests, error messages, comments, docs, and bugs within the task.
 

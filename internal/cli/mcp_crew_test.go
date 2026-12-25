@@ -117,6 +117,21 @@ func TestOpenCrew(t *testing.T) {
 		assert.Equal(t, calls, read(f, "calls"))
 	})
 
+	t.Run("starts ux beside the reviewer", func(t *testing.T) {
+		f := setup(t)
+		ux := claudeSession{SessionID: "ux-session", Name: "p1-1-ux", PID: 3}
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, ux)
+
+		text, isError := f.open("coder-session", "ux")
+		require.False(t, isError, text)
+		assert.Contains(t, text, `message "p1-1-ux"`)
+		assert.Contains(t, read(f, "calls"), `call register_session with taskId 1 and role "ux"`)
+
+		_, isError = f.open("ux-session", "reviewer")
+		assert.True(t, isError)
+	})
+
 	t.Run("wakes a stopped session", func(t *testing.T) {
 		f := setup(t)
 		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)

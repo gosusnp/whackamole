@@ -18,8 +18,12 @@ var (
 	basePrompt string
 	//go:embed prompts/coder.md
 	coderPrompt string
+	//go:embed prompts/checker.md
+	checkerPrompt string // shared by the roles that review
 	//go:embed prompts/reviewer.md
 	reviewerPrompt string
+	//go:embed prompts/ux.md
+	uxPrompt string
 	//go:embed prompts/brief.md
 	briefText string
 
@@ -35,13 +39,18 @@ type briefData struct {
 
 // crewPrompt returns the rules for a session holding role.
 func crewPrompt(role types.Role) (string, error) {
+	var parts []string
 	switch role {
 	case types.RoleCoder:
-		return basePrompt + "\n" + coderPrompt, nil
+		parts = []string{basePrompt, coderPrompt}
 	case types.RoleReviewer:
-		return basePrompt + "\n" + reviewerPrompt, nil
+		parts = []string{basePrompt, checkerPrompt, reviewerPrompt}
+	case types.RoleUX:
+		parts = []string{basePrompt, checkerPrompt, uxPrompt}
+	default:
+		return "", fmt.Errorf("no prompt for role %q", role)
 	}
-	return "", fmt.Errorf("no prompt for role %q", role)
+	return strings.Join(parts, "\n"), nil
 }
 
 func briefPrompt(data briefData) (string, error) {
