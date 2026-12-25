@@ -155,6 +155,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 	addFindingTools(s, db.NewFindingStore(database), caller)
 	addSessionTools(s, sessionStore, caller)
+	addCrewTools(s, sessionStore, caller)
 
 	return s, nil
 }

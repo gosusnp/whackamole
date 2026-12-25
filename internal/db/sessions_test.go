@@ -134,3 +134,28 @@ func (s *SessionStoreTestSuite) TestTaskDeleteRemovesSessions() {
 	s.Require().NoError(s.db.QueryRow("SELECT COUNT(*) FROM sessions").Scan(&n))
 	s.Zero(n)
 }
+
+func (s *SessionStoreTestSuite) TestCheckCanOpenCrew() {
+	other, err := s.taskStore.Create(s.task.ProjectID, "Other", "", "", "")
+	s.Require().NoError(err)
+
+	_, err = s.store.CheckCanOpenCrew(s.task.ID, "c1", []string{"reviewer"})
+	s.ErrorContains(err, "call register_session")
+
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
+	s.Require().NoError(err)
+	roles, err := s.store.CheckCanOpenCrew(s.task.ID, "c1", []string{"reviewer", "Reviewer"})
+	s.NoError(err)
+	s.Equal([]types.Role{types.RoleReviewer}, roles)
+
+	// A reviewer elsewhere cannot start agents by also being a coder.
+	_, err = s.store.Register(other.ID, types.RoleReviewer, "c1", "")
+	s.Require().NoError(err)
+	_, err = s.store.CheckCanOpenCrew(s.task.ID, "c1", []string{"reviewer"})
+	s.ErrorContains(err, "crew sessions cannot start more agents")
+	s.ErrorContains(err, "the reviewer of task 2")
+	s.ErrorContains(err, "whack agent release 2 reviewer")
+
+	_, err = s.store.CheckCanOpenCrew(999, "c1", []string{"reviewer"})
+	s.ErrorContains(err, "task not found")
+}

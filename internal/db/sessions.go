@@ -6,6 +6,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gosusnp/whackamole/internal/types"
@@ -40,14 +41,9 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var projectKey types.ProjectKey
-	err = tx.QueryRow("SELECT projects.key FROM tasks JOIN projects ON projects.id = tasks.project_id WHERE tasks.id = ?",
-		taskID).Scan(&projectKey)
-	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("task not found: %d", taskID)
-	}
+	name, err := sessionName(tx, taskID, role)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get project key: %w", err)
+		return nil, err
 	}
 
 	var held types.Role
@@ -70,7 +66,6 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 			"ask the user, who can run `whack agent release %d %s`", holder, role, taskID, taskID, role)
 	}
 
-	name := fmt.Sprintf("%s-%d-%s", projectKey, taskID, role)
 	_, err = tx.Exec(`INSERT INTO sessions (task_id, role, session_id, session_name, cwd) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (task_id, role) DO UPDATE SET session_id = excluded.session_id,
 		session_name = excluded.session_name, cwd = excluded.cwd`,
@@ -89,6 +84,68 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	}
 
 	return session, nil
+}
+
+// Name returns the name under which the session holding role on a task is
+// messaged.
+func (s *SessionStore) Name(taskID types.TaskID, role types.Role) (string, error) {
+	return sessionName(s.db, taskID, role)
+}
+
+func sessionName(q rowQuerier, taskID types.TaskID, role types.Role) (string, error) {
+	var projectKey types.ProjectKey
+	err := q.QueryRow("SELECT projects.key FROM tasks JOIN projects ON projects.id = tasks.project_id WHERE tasks.id = ?",
+		taskID).Scan(&projectKey)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("task not found: %d", taskID)
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to get project key: %w", err)
+	}
+	return fmt.Sprintf("%s-%d-%s", projectKey, taskID, role), nil
+}
+
+// CheckCanOpenCrew returns the roles the caller may start for a task, without
+// duplicates. Only the task's coder may start others, and never another coder.
+// A session holding any other role, on any task, cannot start agents.
+func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.SessionID, roles []string) ([]types.Role, error) {
+	if len(roles) == 0 {
+		return nil, fmt.Errorf("roles cannot be empty")
+	}
+	var parsed []types.Role
+	for _, r := range roles {
+		role, err := types.ParseRole(r)
+		if err != nil {
+			return nil, err
+		}
+		if role == types.RoleCoder {
+			return nil, fmt.Errorf("the coder cannot be started, woken or replaced by open_crew")
+		}
+		if !slices.Contains(parsed, role) {
+			parsed = append(parsed, role)
+		}
+	}
+
+	if err := checkTaskExists(s.db, taskID); err != nil {
+		return nil, err
+	}
+	if err := checkRegistered(s.db, taskID, types.RoleCoder, caller); err != nil {
+		return nil, err
+	}
+
+	var held types.Role
+	var heldTask types.TaskID
+	err := s.db.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role != ? ORDER BY task_id, role",
+		caller, types.RoleCoder).Scan(&held, &heldTask)
+	if err == nil {
+		return nil, fmt.Errorf("crew sessions cannot start more agents, and this session is the %s of task %d. "+
+			"Do not release it yourself: ask the user, who can run `whack agent release %d %s`", held, heldTask, heldTask, held)
+	}
+	if err != sql.ErrNoRows {
+		return nil, fmt.Errorf("failed to check session: %w", err)
+	}
+
+	return parsed, nil
 }
 
 // Release frees a role so that another session can register for it. It is for
