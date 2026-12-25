@@ -74,8 +74,6 @@ func initConfig() {
 			}
 		}
 	}
-
-	viper.AutomaticEnv() // read in environment variables that match
 }
 
 func getDBPath(cmd *cobra.Command) string {

@@ -167,3 +167,42 @@ func TestInstallClaudeCode(t *testing.T) {
 		assert.ErrorContains(t, err, "claude CLI not found")
 	})
 }
+
+func TestMCPHandlersRejectMissingArguments(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	defer database.Close()
+
+	history := db.NewHistoryStore(database)
+	taskStore := db.NewTaskStore(database, history)
+	projectStore := db.NewProjectStore(database, history)
+	_, err = projectStore.Create("Test Project", "p1")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		handler func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error)
+		args    any
+		missing string
+	}{
+		{"list_tasks", listTasksHandler(taskStore, projectStore), map[string]any{}, "projectKey"},
+		{"show_project", showProjectHandler(projectStore), map[string]any{}, "projectKey"},
+		{"add_task without project", addTaskHandler(taskStore, projectStore), map[string]any{"name": "x"}, "projectKey"},
+		{"add_task without name", addTaskHandler(taskStore, projectStore), map[string]any{"projectKey": "p1"}, "name"},
+		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database)), map[string]any{}, "taskId"},
+		{"remove_task", removeTaskHandler(taskStore), map[string]any{}, "taskId"},
+		{"no arguments at all", removeTaskHandler(taskStore), nil, "taskId"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = tt.args
+
+			result, err := tt.handler(context.Background(), req)
+
+			require.NoError(t, err)
+			assert.True(t, result.IsError)
+			assert.Contains(t, result.Content[0].(mcp.TextContent).Text, tt.missing)
+		})
+	}
+}

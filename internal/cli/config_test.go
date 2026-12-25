@@ -138,3 +138,16 @@ func TestConfigWriteLocalMDsCmd(t *testing.T) {
 	// Verify it didn't duplicate the start marker or append at the very end incorrectly
 	assert.Equal(t, 1, strings.Count(content, "<!-- whackAmole-start -->"))
 }
+
+func TestConfigIgnoresUnprefixedEnvVars(t *testing.T) {
+	viper.Reset()
+	t.Setenv("DATABASE", "from-env.db")
+	t.Setenv("PROJECT", "from-env")
+
+	b := bytes.NewBufferString("")
+	rootCmd.SetOut(b)
+	rootCmd.SetArgs([]string{"config", "show"})
+
+	assert.NoError(t, rootCmd.Execute())
+	assert.NotContains(t, b.String(), "from-env")
+}

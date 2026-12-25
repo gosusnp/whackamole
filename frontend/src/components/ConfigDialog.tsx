@@ -18,33 +18,37 @@ export function ConfigDialog() {
   const [mcpInstructions, setMcpInstructions] = useState('');
   const [localMDTemplate, setLocalMDTemplate] = useState('');
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(false);
+  // Save is allowed only once the current values are known, or it would overwrite them.
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      fetchConfigs();
-    }
+    if (!open) return;
+    // A fetch still pending when the dialog closes must not touch a later opening.
+    let superseded = false;
+    fetchConfigs(() => superseded);
+    return () => {
+      superseded = true;
+    };
   }, [open]);
 
-  const fetchConfigs = async () => {
-    setLoading(true);
+  const fetchConfigs = async (isSuperseded: () => boolean) => {
+    setLoaded(false);
+    setLoadError(false);
     try {
       const res = await fetch('/api/configs');
-      if (res.ok) {
-        const data = (await res.json()) as GlobalConfig[];
-        const mcp = data.find((c) => c.key === 'mcp_instructions');
-        if (mcp) {
-          setMcpInstructions(mcp.value);
-        }
-        const template = data.find((c) => c.key === 'local_md_template');
-        if (template) {
-          setLocalMDTemplate(template.value);
-        }
-      }
+      if (!res.ok) throw new Error(`Failed to fetch configs: ${res.status}`);
+      const data = (await res.json()) as GlobalConfig[];
+      if (isSuperseded()) return;
+      const mcp = data.find((c) => c.key === 'mcp_instructions');
+      setMcpInstructions(mcp?.value ?? '');
+      const template = data.find((c) => c.key === 'local_md_template');
+      setLocalMDTemplate(template?.value ?? '');
+      setLoaded(true);
     } catch (err) {
+      if (isSuperseded()) return;
       console.error('Failed to fetch configs', err);
-    } finally {
-      setLoading(false);
+      setLoadError(true);
     }
   };
 
@@ -96,41 +100,51 @@ export function ConfigDialog() {
       }
     >
       <Columns vertical className="py-4">
-        <Column>
-          <Text bold>MCP Instructions</Text>
-          <Text small muted className="mb-2">
-            Global instructions passed to the MCP server. These direct the AI agent's behavior.
-          </Text>
-          <TextArea
-            placeholder="Enter instructions for the agent..."
-            value={mcpInstructions}
-            onValueChange={(val) => setMcpInstructions(val)}
-            rows={10}
-          />
-        </Column>
+        {loadError ? (
+          <div role="alert">
+            <Text className="text-type-bug text-xs">
+              Failed to load settings. Close and reopen to try again.
+            </Text>
+          </div>
+        ) : (
+          <>
+            <Column>
+              <Text bold>MCP Instructions</Text>
+              <Text small muted className="mb-2">
+                Global instructions passed to the MCP server. These direct the AI agent's behavior.
+              </Text>
+              <TextArea
+                placeholder="Enter instructions for the agent..."
+                value={mcpInstructions}
+                onValueChange={(val) => setMcpInstructions(val)}
+                rows={10}
+              />
+            </Column>
 
-        <Column>
-          <Text bold>Local MD Template</Text>
-          <Text small muted className="mb-2">
-            Content for CLAUDE.local.md and GEMINI.local.md files. Use $PROJECT_KEY for the project
-            key replacement.
-          </Text>
-          <TextArea
-            placeholder="## whackAmole task management
+            <Column>
+              <Text bold>Local MD Template</Text>
+              <Text small muted className="mb-2">
+                Content for CLAUDE.local.md and GEMINI.local.md files. Use $PROJECT_KEY for the
+                project key replacement.
+              </Text>
+              <TextArea
+                placeholder="## whackAmole task management
 
 - Project key is $PROJECT_KEY
 ..."
-            value={localMDTemplate}
-            onValueChange={(val) => setLocalMDTemplate(val)}
-            rows={10}
-          />
-        </Column>
+                value={localMDTemplate}
+                onValueChange={(val) => setLocalMDTemplate(val)}
+                rows={10}
+              />
+            </Column>
+          </>
+        )}
 
         <Row justify="end" gap={2}>
           <Button variant="secondary" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={saving || loading}>
+          <Button onClick={handleSave} disabled={saving || !loaded}>
             {saving ? 'Saving...' : 'Save Changes'}
           </Button>
         </Row>

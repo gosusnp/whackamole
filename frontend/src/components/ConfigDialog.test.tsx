@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/preact';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/preact';
 import { ConfigDialog } from './ConfigDialog';
 import type { ComponentChildren } from 'preact';
 
@@ -202,5 +202,65 @@ describe('ConfigDialog', () => {
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
+  });
+
+  const openDialog = () => fireEvent.click(screen.getByTestId('radix-root'));
+  const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
+
+  it.each([
+    ['a non-OK response', () => mockFetch.mockResolvedValueOnce({ ok: false, status: 500 })],
+    ['a network error', () => mockFetch.mockRejectedValueOnce(new Error('offline'))],
+  ])('blocks saving after %s', async (_, fail) => {
+    fail();
+    render(<ConfigDialog />);
+    openDialog();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load settings.');
+    expect(screen.queryByText('MCP Instructions')).not.toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('recovers when reopened after a failed load', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+    render(<ConfigDialog />);
+    openDialog();
+    await screen.findByRole('alert');
+
+    openDialog(); // close
+    openDialog();
+
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('disables saving again when reopened', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) });
+    mockFetch.mockReturnValue(new Promise(() => {}));
+    render(<ConfigDialog />);
+    openDialog();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+
+    openDialog(); // close
+    openDialog();
+
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+  });
+
+  it('ignores a failure from an earlier opening', async () => {
+    let failFirst: (err: Error) => void = () => {};
+    mockFetch.mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject)));
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+    render(<ConfigDialog />);
+    openDialog();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    openDialog(); // close
+    openDialog();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+
+    await act(async () => failFirst(new Error('late')));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
   });
 });

@@ -166,9 +166,11 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 func listTasksHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		pKey := types.ProjectKey(args["projectKey"].(string))
-		p, err := projectStore.GetByKey(pKey)
+		key, err := request.RequireString("projectKey")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		p, err := projectStore.GetByKey(types.ProjectKey(key))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -192,9 +194,11 @@ func listTasksHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) fu
 
 func showProjectHandler(projectStore *db.ProjectStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		pKey := types.ProjectKey(args["projectKey"].(string))
-		p, err := projectStore.GetByKey(pKey)
+		key, err := request.RequireString("projectKey")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		p, err := projectStore.GetByKey(types.ProjectKey(key))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -208,9 +212,11 @@ func showProjectHandler(projectStore *db.ProjectStore) func(context.Context, mcp
 
 func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		tID := int64(args["taskId"].(float64))
-		t, err := taskStore.Get(types.TaskID(tID))
+		taskID, err := request.RequireFloat("taskId")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		t, err := taskStore.Get(types.TaskID(taskID))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -235,17 +241,22 @@ func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) fun
 
 func addTaskHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		pKey := types.ProjectKey(args["projectKey"].(string))
-		p, err := projectStore.GetByKey(pKey)
+		key, err := request.RequireString("projectKey")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		name, err := request.RequireString("name")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		p, err := projectStore.GetByKey(types.ProjectKey(key))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		name := args["name"].(string)
-		desc, _ := args["description"].(string)
-		tTypeStr, _ := args["type"].(string)
-		statusStr, _ := args["status"].(string)
+		desc := request.GetString("description", "")
+		tTypeStr := request.GetString("type", "")
+		statusStr := request.GetString("status", "")
 
 		t, err := taskStore.Create(p.ID, name, desc, types.TaskType(tTypeStr), types.TaskStatus(statusStr))
 		if err != nil {
@@ -283,10 +294,12 @@ func updateTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallTo
 
 func removeTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]any)
-		tID := int64(args["taskId"].(float64))
-		err := taskStore.Delete(types.TaskID(tID))
+		taskID, err := request.RequireFloat("taskId")
 		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		tID := types.TaskID(taskID)
+		if err := taskStore.Delete(tID); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
