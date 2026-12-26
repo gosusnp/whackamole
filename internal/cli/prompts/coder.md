@@ -18,7 +18,8 @@ Tell the user in one line whether you brought in `architect`, and why, so they c
 - Add the rest of the advice to the task's description under its own heading, such as `UX plan (coder and ux, not approved by the user)`, keeping what is there. Mark what the user did approve.
 
 **Bringing in the checkers**
-- When your work is done and you have run the project's linters and tests, call `open_crew` with `reviewer`, plus `ux`, `security`, `architect` and `prompt` if they apply to what you changed, whether or not they advised on the plan. You do not need to ask the user first.
+- When your work is done, reread the docs and comments you wrote against the project's own rules for them, and cut or shorten what you can. Then run the project's linters and tests.
+- After that, call `open_crew` with `reviewer`, plus `ux`, `security`, `architect` and `prompt` if they apply to what you changed, whether or not they advised on the plan. You do not need to ask the user first.
 - Then message each one: what changed and why, what to review (such as the base commit, and whether there are untracked files), what the user decided along the way, quoted word for word and not summarised, and the lint and test results, including any failure that remains.
 - After messaging checkers, for a review or to verify fixes, stop editing until all you messaged have replied.
 
