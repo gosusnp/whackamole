@@ -90,11 +90,29 @@ func (s *CommandStoreTestSuite) TestUpdate() {
 	s.ErrorIs(err, ErrCommandNotFound)
 }
 
+func (s *CommandStoreTestSuite) TestWhackCommands() {
+	_, err := s.store.Add(s.command("whackier test"))
+	s.Require().NoError(err)
+	_, err = s.store.Update("whackier test", s.command("whack ui"))
+	s.ErrorIs(err, ErrInvalidCommand)
+
+	_, err = s.db.Exec("INSERT INTO project_commands (project_id, command, description) VALUES (?, 'whack ui', 'x')", s.project.ID)
+	s.Require().NoError(err)
+	commands, invalid, err := s.store.ListForTask(s.task.ID, types.RoleCoder)
+	s.Require().NoError(err)
+	s.Require().Len(commands, 1)
+	s.Equal(types.CommandLine("whackier test"), commands[0].Command)
+	s.Require().Len(invalid, 1)
+	s.ErrorContains(invalid[0], "runs whack")
+	s.NoError(s.store.Remove(s.project.ID, "whack ui"))
+}
+
 func (s *CommandStoreTestSuite) TestAddRejects() {
 	for _, line := range []types.CommandLine{
 		"", "   ", "*", "make *", "make ci && rm x", "make ci; ls", "make ci | tail", "echo $HOME",
 		"echo `id`", "echo $(id)", "ls > x", "ls < x", `echo "a"`, "echo 'a'", "a\nb", `a\b`, "f(x)", "a & b",
 		types.CommandLine(strings.Repeat("a", maxCommandLength+1)),
+		"whack", "  whack task list myapp ",
 	} {
 		_, err := s.store.Add(s.command(line))
 		s.ErrorIs(err, ErrInvalidCommand, "%q", line)

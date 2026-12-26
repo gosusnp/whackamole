@@ -4,10 +4,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/gosusnp/whackamole/internal"
 	"github.com/gosusnp/whackamole/internal/db"
@@ -35,7 +38,10 @@ var mcpServeCmd = &cobra.Command{
 
 var mcpInstallClaudeCodeCmd = &cobra.Command{
 	Use:   "install-claude-code",
-	Short: "Register whack's MCP server with Claude Code",
+	Short: "Register whack's MCP server with Claude Code and deny agents the whack command",
+	Long: `Register whack's MCP server with Claude Code for all your projects, and add the
+deny rule "` + deniedWhack + `" to your Claude Code user settings, so that agents use
+the MCP tools. The rule applies to every Claude Code session of yours.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return installClaudeCode(cmd)
 	},
@@ -58,18 +64,76 @@ func installClaudeCode(cmd *cobra.Command) error {
 		return fmt.Errorf("claude CLI not found in PATH: %w", err)
 	}
 
-	serverArgs := []string{"mcp", "serve"}
-	if cmd.Flags().Changed("database") {
-		serverArgs = append(serverArgs, "--database", getDBPath(cmd))
+	// The usage text would bury the errors below.
+	cmd.SilenceUsage = true
+
+	// Read the settings before registering, so that a file that cannot be
+	// edited changes nothing.
+	settingsPath, err := claudeSettingsPath()
+	if err != nil {
+		return err
 	}
-	addArgs := append([]string{"mcp", "add", "whackamole", "--", whackPath}, serverArgs...)
-	install := exec.Command(claudePath, addArgs...)
-	install.Stdout = cmd.OutOrStdout()
-	install.Stderr = cmd.ErrOrStderr()
-	if err := install.Run(); err != nil {
-		return fmt.Errorf("failed to register whack with Claude Code: %w", err)
+	if _, err := planDenyRule(settingsPath, deniedWhack); err != nil {
+		return fmt.Errorf("could not read %s: %w. Nothing was changed. Fix the file and run this again, "+
+			"or add %q to permissions.deny by hand", settingsPath, err, deniedWhack)
 	}
 
+	serverArgs := []string{"mcp", "serve"}
+	databaseSet := cmd.Flags().Changed("database")
+	if databaseSet {
+		// The server is started in whichever project uses it.
+		database, err := filepath.Abs(getDBPath(cmd))
+		if err != nil {
+			return fmt.Errorf("failed to resolve the database path: %w", err)
+		}
+		serverArgs = append(serverArgs, "--database", database)
+	}
+	if err := registerMCPServer(cmd, claudePath, append([]string{whackPath}, serverArgs...), databaseSet); err != nil {
+		return err
+	}
+
+	// Read again: the file may have changed while claude ran.
+	deny, err := planDenyRule(settingsPath, deniedWhack)
+	if err == nil && deny.data != nil {
+		err = deny.write()
+	}
+	if err != nil {
+		return fmt.Errorf("whackamole is registered, but the deny rule was not added: %w. "+
+			"Add %q to permissions.deny in %s by hand", err, deniedWhack, settingsPath)
+	}
+	if deny.data == nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "The deny rule %q is already in %s.\n", deniedWhack, settingsPath)
+		return nil
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Added the deny rule %q to %s.\n"+
+		"Claude Code agents in every project on this machine can no longer run the whack command; "+
+		"they use the MCP tools. To undo, remove that line from permissions.deny.\n", deniedWhack, settingsPath)
+	return nil
+}
+
+// registerMCPServer adds command to Claude Code as the whackamole MCP server of
+// the user, so that it is there wherever the deny rule applies. A server already
+// registered is left as it is.
+func registerMCPServer(cmd *cobra.Command, claudePath string, command []string, databaseSet bool) error {
+	args := append([]string{"mcp", "add", "--scope", "user", "whackamole", "--"}, command...)
+	var output bytes.Buffer
+	add := exec.Command(claudePath, args...)
+	add.Stdout = &output
+	add.Stderr = &output
+	err := add.Run()
+	if err != nil && strings.Contains(output.String(), "already exists") {
+		fmt.Fprintln(cmd.OutOrStdout(), "whackamole is already registered for all your projects; left unchanged. "+
+			"To replace it: claude mcp remove whackamole -s user, then run this again.")
+		if databaseSet {
+			fmt.Fprintln(cmd.OutOrStdout(), "--database was not applied.")
+		}
+		return nil
+	}
+	if err != nil {
+		fmt.Fprint(cmd.ErrOrStderr(), output.String())
+		return fmt.Errorf("failed to register whack with Claude Code: %w", err)
+	}
+	fmt.Fprint(cmd.OutOrStdout(), output.String())
 	return nil
 }
 

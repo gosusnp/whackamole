@@ -20,7 +20,7 @@ func commandsFor(store *db.CommandStore, taskID types.TaskID, role types.Role) (
 	}
 	if len(invalid) > 0 {
 		note = fmt.Sprintf("%d stored project command(s) failed the checks and are not used. "+
-			"`whack project command list <key>` shows which. Tell the user.", len(invalid))
+			"Tell the user, who can see which with `whack project command list <key>`.", len(invalid))
 	}
 	return commands, note, nil
 }

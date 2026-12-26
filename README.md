@@ -82,6 +82,7 @@ The web UI does the same under **Agent commands**, where you can also edit a com
 - **Agents are told the commands** when they register on a task.
 - **Checkers run them without a permission prompt**, unsandboxed, with whatever code is in the checkout at the time. That code can do anything you can, including adding more commands. Add none that changes files, such as a formatter.
 - **The coder gets no new permission.**
+- **A command cannot start with `whack`**: agents are not to run it (see [Agent Configuration](#-agent-configuration)). `whack project command list` reports one already stored as not used.
 - **Commands run exactly as written**, so add each variant you need. Quotes, pipes, chaining and wildcards are not allowed: use a script or a make target.
 - **Changes apply to checkers started or woken afterwards.** Stop a running one (`claude agents` lists them) to take a command away from it.
 
@@ -91,7 +92,17 @@ The web UI does the same under **Agent commands**, where you can also edit a com
 
 `whackAmole` exposes a standard MCP server (`whack mcp`, also available as `whack mcp serve`). Any MCP-compatible client can connect using `command: whack` and `args: ["mcp"]`.
 
-**Claude Code**: run `whack mcp install-claude-code` to register the server automatically (requires the `claude` CLI on your `PATH`). Pass `--database <path>` to pin it to a specific database; otherwise it resolves the database the normal way at launch time.
+**Claude Code**: run `whack mcp install-claude-code` (requires the `claude` CLI on your `PATH`). It does two things:
+
+- **Registers the server** for all your projects (`--scope user`). Pass `--database <path>` to pin it to a specific database; otherwise it resolves the database the normal way at launch time. A server already registered for all your projects is left unchanged. An earlier version registered one project only: running the command again adds the registration for all projects, and in that one project the old entry still takes precedence until you run `claude mcp remove whackamole -s local` there.
+- **Denies agents the `whack` command**, by adding `Bash(whack *)` to `permissions.deny` in `~/.claude/settings.json` (or under `$CLAUDE_CONFIG_DIR`), so that they use the MCP tools. The file is rewritten with its keys sorted.
+
+About the rule:
+
+- It applies to **every Claude Code session of yours**, including ones unrelated to `whack`. Agents can no longer run things like `whack ui` for you: run them in your own terminal.
+- It guards against mistakes and is not a boundary: a full path, `env` or `bash -c` gets past it.
+- To undo it, remove that line from `permissions.deny`.
+- An existing installation gets it by running the command again. A server you registered by hand does not: add the line yourself.
 
 **Claude Desktop** (`claude_desktop_config.json`):
 

@@ -107,63 +107,147 @@ func TestInstallClaudeCode(t *testing.T) {
 		t.Skip("fake claude shim is a shell script; not supported on windows")
 	}
 
-	t.Run("registers whack via the claude CLI", func(t *testing.T) {
-		binDir := t.TempDir()
-		callLog := filepath.Join(binDir, "calls.log")
-
-		fakeClaude := filepath.Join(binDir, "claude")
-		script := "#!/bin/sh\necho \"$@\" > " + callLog + "\necho added\n"
-		require.NoError(t, os.WriteFile(fakeClaude, []byte(script), 0o755))
-
+	// setup fakes claude with a script ending in outcome, and points the settings
+	// at a temporary directory so that no test edits the user's.
+	setup := func(t *testing.T, outcome string) (settings, callLog string) {
+		binDir, home := t.TempDir(), t.TempDir()
+		callLog = filepath.Join(binDir, "calls.log")
+		script := "#!/bin/sh\necho \"$@\" > " + callLog + "\n" + outcome + "\n"
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "claude"), []byte(script), 0o755))
 		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-		b := bytes.NewBufferString("")
+		t.Setenv("HOME", home)
+		t.Setenv("CLAUDE_CONFIG_DIR", home)
+		return filepath.Join(home, "settings.json"), callLog
+	}
+	install := func(database string) (string, error) {
 		cmd := &cobra.Command{}
+		if database != "" {
+			cmd.Flags().String("database", "", "")
+			require.NoError(t, cmd.Flags().Set("database", database))
+		}
+		b := bytes.NewBufferString("")
 		cmd.SetOut(b)
 		cmd.SetErr(b)
-
 		err := installClaudeCode(cmd)
+		return b.String(), err
+	}
+	read := func(t *testing.T, path string) string {
+		data, err := os.ReadFile(path)
 		require.NoError(t, err)
-		assert.Contains(t, b.String(), "added")
+		return string(data)
+	}
 
-		logged, err := os.ReadFile(callLog)
+	t.Run("registers for the user and denies whack", func(t *testing.T) {
+		settings, callLog := setup(t, "echo added")
+
+		out, err := install("")
 		require.NoError(t, err)
-		assert.Contains(t, string(logged), "mcp add whackamole --")
-		assert.Contains(t, string(logged), "mcp serve")
-		assert.NotContains(t, string(logged), "--database")
+		assert.Contains(t, out, "added")
+		assert.Contains(t, out, `Added the deny rule "Bash(whack *)" to `+settings)
+
+		logged := read(t, callLog)
+		assert.Contains(t, logged, "mcp add --scope user whackamole --")
+		assert.Contains(t, logged, "mcp serve")
+		assert.NotContains(t, logged, "--database")
+
+		assert.JSONEq(t, `{"permissions":{"deny":["Bash(whack *)"]}}`, read(t, settings))
+		info, err := os.Stat(settings)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+		before := read(t, settings)
+		out, err = install("")
+		require.NoError(t, err)
+		assert.Contains(t, out, "is already in")
+		assert.Equal(t, before, read(t, settings))
 	})
 
-	t.Run("forwards --database when explicitly set", func(t *testing.T) {
-		binDir := t.TempDir()
-		callLog := filepath.Join(binDir, "calls.log")
+	t.Run("keeps the other settings, the mode and a symlink", func(t *testing.T) {
+		settings, _ := setup(t, "echo added")
+		target := filepath.Join(t.TempDir(), "dotfiles.json")
+		require.NoError(t, os.WriteFile(target, []byte(`{"env":{"A":"<&>"},"n":12345678901234567890,`+
+			`"permissions":{"allow":["Bash(a && b > c < d)"],"deny":["Bash(rm *)"]}}`), 0o640))
+		require.NoError(t, os.Chmod(target, 0o640))
+		require.NoError(t, os.Symlink(target, settings))
 
-		fakeClaude := filepath.Join(binDir, "claude")
-		script := "#!/bin/sh\necho \"$@\" > " + callLog + "\necho added\n"
-		require.NoError(t, os.WriteFile(fakeClaude, []byte(script), 0o755))
-
-		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-		cmd := &cobra.Command{}
-		cmd.Flags().String("database", "", "")
-		require.NoError(t, cmd.Flags().Set("database", "/tmp/custom.db"))
-		b := bytes.NewBufferString("")
-		cmd.SetOut(b)
-		cmd.SetErr(b)
-
-		err := installClaudeCode(cmd)
+		_, err := install("")
 		require.NoError(t, err)
 
-		logged, err := os.ReadFile(callLog)
+		written := read(t, target)
+		assert.Contains(t, written, `"<&>"`)
+		assert.Contains(t, written, `"Bash(a && b > c < d)"`)
+		assert.Contains(t, written, "12345678901234567890")
+		assert.JSONEq(t, `{"env":{"A":"<&>"},"n":12345678901234567890,`+
+			`"permissions":{"allow":["Bash(a && b > c < d)"],"deny":["Bash(rm *)","Bash(whack *)"]}}`, written)
+		info, err := os.Stat(target)
 		require.NoError(t, err)
-		assert.Contains(t, string(logged), "mcp serve --database /tmp/custom.db")
+		assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+		link, err := os.Lstat(settings)
+		require.NoError(t, err)
+		assert.NotZero(t, link.Mode()&os.ModeSymlink)
+	})
+
+	t.Run("changes nothing if the settings cannot be edited", func(t *testing.T) {
+		for _, content := range []string{
+			"", "{", "null", "[]", "{} {}",
+			`{"permissions":null}`, `{"permissions":[]}`, `{"permissions":{"deny":"x"}}`, `{"permissions":{"deny":null}}`,
+		} {
+			settings, callLog := setup(t, "echo added")
+			require.NoError(t, os.WriteFile(settings, []byte(content), 0o600))
+
+			_, err := install("")
+			assert.ErrorContains(t, err, "Nothing was changed", content)
+			assert.Equal(t, content, read(t, settings))
+			assert.NoFileExists(t, callLog, content)
+		}
+	})
+
+	t.Run("does not replace a dangling symlink", func(t *testing.T) {
+		settings, callLog := setup(t, "echo added")
+		require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), settings))
+
+		_, err := install("")
+		assert.ErrorContains(t, err, "Nothing was changed")
+		assert.NoFileExists(t, callLog)
+		link, err := os.Lstat(settings)
+		require.NoError(t, err)
+		assert.NotZero(t, link.Mode()&os.ModeSymlink)
+	})
+
+	t.Run("adds the rule to an existing registration", func(t *testing.T) {
+		settings, _ := setup(t, "echo 'MCP server whackamole already exists in user config' >&2\nexit 1")
+
+		out, err := install("custom.db")
+		require.NoError(t, err)
+		assert.Contains(t, out, "already registered")
+		assert.Contains(t, out, "--database was not applied")
+		assert.Contains(t, read(t, settings), "Bash(whack *)")
+	})
+
+	t.Run("adds no rule if registering fails", func(t *testing.T) {
+		settings, _ := setup(t, "echo boom >&2\nexit 1")
+
+		out, err := install("")
+		assert.ErrorContains(t, err, "failed to register")
+		assert.Contains(t, out, "boom")
+		assert.NoFileExists(t, settings)
+	})
+
+	t.Run("forwards --database as an absolute path", func(t *testing.T) {
+		_, callLog := setup(t, "echo added")
+		abs, err := filepath.Abs("custom.db")
+		require.NoError(t, err)
+
+		_, err = install("custom.db")
+		require.NoError(t, err)
+		assert.Contains(t, read(t, callLog), "mcp serve --database "+abs)
 	})
 
 	t.Run("errors when claude CLI is missing", func(t *testing.T) {
-		emptyDir := t.TempDir()
-		t.Setenv("PATH", emptyDir)
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 
-		cmd := &cobra.Command{}
-		err := installClaudeCode(cmd)
+		_, err := install("")
 		assert.ErrorContains(t, err, "claude CLI not found")
 	})
 }

@@ -80,18 +80,25 @@ func gitRules(verb string) []string {
 	}
 }
 
+// deniedWhack matches the whack CLI, with or without arguments. Agents use the
+// whack tools: the CLI can change tasks, roles and the project commands, which
+// run without a prompt. Checkers get the rule when started, and
+// install-claude-code adds it to the user's settings for every session. Like
+// gitRules, a guard against mistakes and not a boundary.
+const deniedWhack = "Bash(whack *)"
+
 // checkerSettings returns the --settings value of a checker working in cwd. It
 // pre-approves checkerTools and commands, each exactly as written, and denies
-// changing the project's files or its tasks, and the git subcommands of
-// checkerDeniedGit. A deny beats any allow rule of the user or the project.
-// Files outside the project, such as temporary ones, are left to the usual
-// rules.
+// changing the project's files or its tasks, the git subcommands of
+// checkerDeniedGit and the whack CLI. A deny beats any allow rule of the user
+// or the project. Files outside the project, such as temporary ones, are left to
+// the usual rules.
 func checkerSettings(ctx context.Context, cwd string, commands []types.ProjectCommand) (string, error) {
 	var deny []string
 	for _, dir := range projectDirs(ctx, cwd) {
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
 	}
-	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task", "mcp__whackamole__remove_task")
+	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task", "mcp__whackamole__remove_task", deniedWhack)
 	for _, verb := range checkerDeniedGit {
 		deny = append(deny, gitRules(verb)...)
 	}

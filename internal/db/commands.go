@@ -56,6 +56,8 @@ func cleanCommand(c types.ProjectCommand) (types.ProjectCommand, error) {
 	case !commandPattern.MatchString(string(c.Command)):
 		return c, invalidCommand("%q may only hold letters, digits, spaces and _ . / : = @ , + -. "+
 			"Add chained commands one by one, or put them in a script or make target", c.Command)
+	case strings.Fields(string(c.Command))[0] == "whack":
+		return c, invalidCommand("%q runs whack, which agents are not to run: they use the whack MCP tools", c.Command)
 	}
 
 	c.Description = strings.TrimSpace(c.Description)
