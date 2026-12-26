@@ -15,7 +15,10 @@ export function App() {
         <main>
           <Router>
             <Route path="/" component={ProjectDashboard} />
-            <Route path="/design-elements" component={DesignElements} />
+            {/* Not &&: Router's types reject false. */}
+            {import.meta.env.DEV
+              ? [<Route path="/design-elements" component={DesignElements} />]
+              : []}
             <Route default component={ProjectDashboard} />
           </Router>
         </main>

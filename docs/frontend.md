@@ -10,7 +10,7 @@ Preact + TypeScript, built with Vite. Tailwind CSS v4, Radix UI (through `preact
 2. **Reusable primitives** live in `src/components/ui` and stay generic. Import Preact types with `import type`.
 3. **Pages** (`src/pages/`) are composed only of those primitives. A new layout pattern becomes a primitive first.
 
-`/design-elements` demos the primitives.
+`/design-elements` demos the primitives, in the [dev server](#development) only.
 
 ### Adding a Primitive
 
