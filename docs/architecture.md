@@ -42,8 +42,10 @@ The UI has no authentication. What keeps others out ([`ui_server.go`](../interna
 
 | Where | Holds |
 | :--- | :--- |
-| `~/.whackamole.yaml`, then `./.whackamole.yaml` | Client settings: database path, default project |
+| `~/.whackamole.yaml`, then `./.whackamole.yaml` | Client settings: default project |
 | `global_config` table | Content for agents: `mcp_instructions`, `local_md_template` |
+
+The database path comes only from `--database`: it holds the agent content and project commands, so a cloned repo must not choose it.
 
 ## Agent Crews
 

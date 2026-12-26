@@ -22,12 +22,7 @@ func TestTaskCommands(t *testing.T) {
 	tmpFile.Close()
 	defer os.Remove(testDbPath)
 
-	// Save original database and restore after
-	oldDbPath := getDBPath(rootCmd)
-	viper.Set("database", testDbPath)
-	defer func() {
-		viper.Set("database", oldDbPath)
-	}()
+	useDatabase(t, testDbPath)
 
 	// Need a project first
 	{
@@ -41,7 +36,7 @@ func TestTaskCommands(t *testing.T) {
 
 	setup := func() {
 		viper.Reset()
-		viper.Set("database", testDbPath)
+		useDatabase(t, testDbPath)
 		_ = rootCmd.PersistentFlags().Set("project", "")
 		rootCmd.PersistentFlags().Lookup("project").Changed = false
 		// Note: We need to re-initialize config/bindings because viper.Reset() cleared them

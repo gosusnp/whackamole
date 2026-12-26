@@ -16,7 +16,6 @@ import (
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -184,9 +183,7 @@ func TestListenLoopbackPortHeldOnAllInterfaces(t *testing.T) {
 
 // Only the paths that return without serving.
 func TestUICommand(t *testing.T) {
-	oldDBPath := getDBPath(rootCmd)
-	viper.Set("database", filepath.Join(t.TempDir(), "ui.db"))
-	t.Cleanup(func() { viper.Set("database", oldDBPath) })
+	useDatabase(t, filepath.Join(t.TempDir(), "ui.db"))
 
 	run := func(args ...string) (string, error) {
 		defer func() {

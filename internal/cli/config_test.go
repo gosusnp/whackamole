@@ -6,17 +6,19 @@ package cli
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfigCmd(t *testing.T) {
 	// Reset viper for this test
 	viper.Reset()
-	viper.Set("database", "test-db.db")
+	useDatabase(t, "test-db.db")
 	viper.Set("project", "test-project")
 
 	b := bytes.NewBufferString("")
@@ -60,7 +62,7 @@ func TestConfigGlobalCmd(t *testing.T) {
 
 	// Set the database path in viper
 	viper.Reset()
-	viper.Set("database", dbPath)
+	useDatabase(t, dbPath)
 
 	// Test config set
 	b := bytes.NewBufferString("")
@@ -88,7 +90,7 @@ func TestConfigWriteLocalMDsCmd(t *testing.T) {
 
 	// Set the database path in viper
 	viper.Reset()
-	viper.Set("database", dbPath)
+	useDatabase(t, dbPath)
 	viper.Set("project", "test-proj")
 
 	// Set the template in global config
@@ -150,4 +152,101 @@ func TestConfigIgnoresUnprefixedEnvVars(t *testing.T) {
 
 	assert.NoError(t, rootCmd.Execute())
 	assert.NotContains(t, b.String(), "from-env")
+}
+
+// TestMain keeps the developer's own config files out of the tests.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "whack_test_home_*")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home)
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
+
+// useDatabase runs rootCmd against path, as --database does, until the test ends.
+func useDatabase(t *testing.T, path string) {
+	t.Helper()
+	flag := rootCmd.PersistentFlags().Lookup("database")
+	old, changed := flag.Value.String(), flag.Changed
+	require.NoError(t, rootCmd.PersistentFlags().Set("database", path))
+	t.Cleanup(func() {
+		_ = flag.Value.Set(old)
+		flag.Changed = changed
+	})
+}
+
+func TestConfigFiles(t *testing.T) {
+	viper.Reset()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	homeFile := filepath.Join(home, ".whackamole.yaml")
+
+	run := func(args ...string) (string, error) {
+		b := bytes.NewBufferString("")
+		rootCmd.SetOut(b)
+		rootCmd.SetErr(b)
+		rootCmd.SetArgs(args)
+		err := rootCmd.Execute()
+		return b.String(), err
+	}
+	write := func(path, content string) {
+		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
+	}
+
+	// The folder's file wins over the home one.
+	write(homeFile, "project: from-home\n")
+	out, err := run("config", "show")
+	require.NoError(t, err)
+	assert.Contains(t, out, "project: from-home")
+	write(".whackamole.yaml", "project: from-folder\n")
+	out, err = run("config", "show")
+	require.NoError(t, err)
+	assert.Contains(t, out, "project: from-folder")
+
+	// Neither file may choose the database, however the key is written.
+	planted := filepath.Join(dir, "planted.db")
+	for _, path := range []string{".whackamole.yaml", homeFile} {
+		write(homeFile, "")
+		write(".whackamole.yaml", "")
+		write(path, "DataBase: "+planted+"\n")
+
+		for _, args := range [][]string{{"project", "list"}, {"mcp"}, {"config", "show"}, {"config", "set-local", "project", "p1"}} {
+			out, err = run(args...)
+			require.ErrorContains(t, err, "sets database", args)
+			assert.ErrorContains(t, err, filepath.Base(path))
+			assert.NotContains(t, out, "planted.db")
+			assert.NotContains(t, out, "Usage:")
+		}
+		assert.NoFileExists(t, planted)
+
+		_, err = run("version")
+		assert.NoError(t, err)
+	}
+
+	// Both files are named at once.
+	write(homeFile, "database: a.db\n")
+	write(".whackamole.yaml", "database: b.db\n")
+	_, err = run("project", "list")
+	require.ErrorContains(t, err, homeFile+" and ")
+
+	// Nor may a --config file.
+	write(homeFile, "")
+	write(".whackamole.yaml", "")
+	write("other.yaml", "database: "+planted+"\n")
+	// The flag's value outlives a run of rootCmd.
+	t.Cleanup(func() { cfgFile = "" })
+	_, err = run("project", "list", "--config", "other.yaml")
+	require.ErrorContains(t, err, "other.yaml sets database")
+	assert.NoFileExists(t, planted)
+	cfgFile = ""
+
+	_, err = run("config", "set-local", "database", "x.db")
+	assert.ErrorContains(t, err, "pass --database")
 }

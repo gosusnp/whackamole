@@ -51,6 +51,10 @@ whack project add "My App" --key myapp
 whack config set-local project myapp  # writes .whackamole.yaml in the current directory, scoping this project to the repo
 ```
 
+`~/.whackamole.yaml` and `./.whackamole.yaml` set the default project; the latter wins. Data is in `~/.local/share/whackamole/whackamole.db` unless you pass `--database <path>`.
+
+**Upgrading:** config files can no longer set `database`, and `whack` fails until you remove the line. Existing database files are not moved: pass `--database` to keep using one. Agents use the default database unless the [MCP server](#-agent-configuration) is pinned too. If the MCP server fails to start in a folder, run `whack config show` there to see why.
+
 ### 2. Manage via CLI
 ```bash
 whack task add "Fix login bug" --type bug --desc "Fails on empty password"
@@ -119,7 +123,7 @@ Claude Code asks you before an agent closes or removes a task, even in auto or b
 
 **Claude Code**: run `whack mcp install-claude-code` (requires the `claude` CLI on your `PATH`). It does two things:
 
-- **Registers the server** for all your projects (`--scope user`). Pass `--database <path>` to pin it to a specific database; otherwise it resolves the database the normal way at launch time. A server already registered for all your projects is left unchanged. An earlier version registered one project only: running the command again adds the registration for all projects, and in that one project the old entry still takes precedence until you run `claude mcp remove whackamole -s local` there.
+- **Registers the server** for all your projects (`--scope user`). Pass `--database <path>` to pin it to a specific database; otherwise it uses the default one. A server already registered for all your projects is left unchanged: to change its database, first run `claude mcp remove whackamole -s user`. An earlier version registered one project only: running the command again adds the registration for all projects, and in that one project the old entry still takes precedence until you run `claude mcp remove whackamole -s local` there.
 - **Denies agents the `whack` command**, by adding `Bash(whack *)` to `permissions.deny` in `~/.claude/settings.json` (or under `$CLAUDE_CONFIG_DIR`), so that they use the MCP tools. The file is rewritten with its keys sorted.
 
 About the rule:

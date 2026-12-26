@@ -10,15 +10,12 @@ import (
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestProjectCommandCommands(t *testing.T) {
-	oldDbPath := getDBPath(rootCmd)
-	viper.Set("database", filepath.Join(t.TempDir(), "commands.db"))
-	defer viper.Set("database", oldDbPath)
+	useDatabase(t, filepath.Join(t.TempDir(), "commands.db"))
 
 	run := func(args ...string) (string, error) {
 		// Flag values outlive a run of rootCmd.

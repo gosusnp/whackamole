@@ -25,7 +25,7 @@ var configShowCmd = &cobra.Command{
 	Short: "Print the CLI configuration",
 	Long:  `Print the CLI configuration whack is using (database path, default project).`,
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Fprintf(cmd.OutOrStdout(), "database: %s\n", viper.GetString("database"))
+		fmt.Fprintf(cmd.OutOrStdout(), "database: %s\n", getDBPath(cmd))
 		fmt.Fprintf(cmd.OutOrStdout(), "project: %s\n", viper.GetString("project"))
 	},
 }
@@ -38,8 +38,11 @@ var configSetLocalCmd = &cobra.Command{
 		key := args[0]
 		value := args[1]
 
-		if key != "database" && key != "project" {
-			return fmt.Errorf("invalid config key: %s (must be 'database' or 'project')", key)
+		if key == "database" {
+			return fmt.Errorf("config files can no longer set database: pass --database <path>")
+		}
+		if key != "project" {
+			return fmt.Errorf("invalid config key: %s (must be 'project')", key)
 		}
 
 		localViper := viper.New()

@@ -13,7 +13,6 @@ import (
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
-	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -163,9 +162,7 @@ func TestFindings(t *testing.T) {
 	})
 
 	t.Run("agent ls command", func(t *testing.T) {
-		oldDbPath := viper.GetString("database")
-		viper.Set("database", testDbPath)
-		defer viper.Set("database", oldDbPath)
+		useDatabase(t, testDbPath)
 
 		b := bytes.NewBufferString("")
 		rootCmd.SetOut(b)
@@ -178,9 +175,7 @@ func TestFindings(t *testing.T) {
 	})
 
 	t.Run("agent release command", func(t *testing.T) {
-		oldDbPath := viper.GetString("database")
-		viper.Set("database", testDbPath)
-		defer viper.Set("database", oldDbPath)
+		useDatabase(t, testDbPath)
 
 		b := bytes.NewBufferString("")
 		rootCmd.SetOut(b)
@@ -195,9 +190,7 @@ func TestFindings(t *testing.T) {
 	})
 
 	t.Run("agent findings command", func(t *testing.T) {
-		oldDbPath := viper.GetString("database")
-		viper.Set("database", testDbPath)
-		defer viper.Set("database", oldDbPath)
+		useDatabase(t, testDbPath)
 
 		b := bytes.NewBufferString("")
 		rootCmd.SetOut(b)
