@@ -81,11 +81,12 @@ func gitRules(verb string) []string {
 }
 
 // checkerSettings returns the --settings value of a checker working in cwd. It
-// pre-approves checkerTools, and denies changing the project's files or its
-// tasks, and the git subcommands of checkerDeniedGit. A deny beats any allow
-// rule of the user or the project. Files outside the project, such as temporary
-// ones, are left to the usual rules.
-func checkerSettings(ctx context.Context, cwd string) (string, error) {
+// pre-approves checkerTools and commands, each exactly as written, and denies
+// changing the project's files or its tasks, and the git subcommands of
+// checkerDeniedGit. A deny beats any allow rule of the user or the project.
+// Files outside the project, such as temporary ones, are left to the usual
+// rules.
+func checkerSettings(ctx context.Context, cwd string, commands []types.ProjectCommand) (string, error) {
 	var deny []string
 	for _, dir := range projectDirs(ctx, cwd) {
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
@@ -95,8 +96,13 @@ func checkerSettings(ctx context.Context, cwd string) (string, error) {
 		deny = append(deny, gitRules(verb)...)
 	}
 
+	allow := slices.Clone(checkerTools)
+	for _, c := range commands {
+		allow = append(allow, "Bash("+string(c.Command)+")")
+	}
+
 	settings, err := json.Marshal(map[string]any{"permissions": map[string][]string{
-		"allow": checkerTools,
+		"allow": allow,
 		"deny":  deny,
 	}})
 	if err != nil {
@@ -254,16 +260,16 @@ func byName(name string) func(claudeSession) bool {
 	return func(s claudeSession) bool { return s.Name == name }
 }
 
-func addCrewTools(s *server.MCPServer, store *db.SessionStore, caller callerSession) {
+func addCrewTools(s *server.MCPServer, store *db.SessionStore, commands *db.CommandStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("open_crew",
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
 			"or starts a background one. Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
-	), openCrewHandler(store, caller))
+	), openCrewHandler(store, commands, caller))
 }
 
-func openCrewHandler(store *db.SessionStore, caller callerSession) server.ToolHandlerFunc {
+func openCrewHandler(store *db.SessionStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
 	// Parallel calls would each see no session and start one.
 	var mu sync.Mutex
 
@@ -289,7 +295,7 @@ func openCrewHandler(store *db.SessionStore, caller callerSession) server.ToolHa
 		var lines []string
 		var sessions sessionList
 		for i, role := range roles {
-			line, err := openRole(ctx, store, &sessions, caller, id, role)
+			line, err := openRole(ctx, store, commands, &sessions, caller, id, role)
 			if err != nil {
 				// Keep the lines of the roles already handled: they are running.
 				lines = append(lines, fmt.Sprintf("%s: %v", role, err))
@@ -306,7 +312,7 @@ func openCrewHandler(store *db.SessionStore, caller callerSession) server.ToolHa
 }
 
 // openRole makes sure one session is running for role, and says how to reach it.
-func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
+func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
 	crew, err := store.List(taskID)
 	if err != nil {
 		return "", err
@@ -350,7 +356,7 @@ func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList
 	}
 
 	if registered != nil {
-		settings, err := checkerSettings(ctx, registered.Cwd)
+		settings, note, err := roleSettings(ctx, commands, taskID, role, registered.Cwd)
 		if err != nil {
 			return "", err
 		}
@@ -361,7 +367,7 @@ func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList
 		if err != nil {
 			return "", wakeError(taskID, role, err)
 		}
-		return fmt.Sprintf("woken, message %q", s.Name), nil
+		return fmt.Sprintf("woken, message %q", s.Name) + note, nil
 	}
 
 	// The coder's session may not have the registered name.
@@ -380,7 +386,7 @@ func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList
 	if err != nil {
 		return "", err
 	}
-	settings, err := checkerSettings(ctx, caller.cwd)
+	settings, note, err := roleSettings(ctx, commands, taskID, role, caller.cwd)
 	if err != nil {
 		return "", err
 	}
@@ -397,7 +403,21 @@ func openRole(ctx context.Context, store *db.SessionStore, sessions *sessionList
 	if _, err := store.Register(taskID, role, s.SessionID, caller.cwd); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name), nil
+	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + note, nil
+}
+
+// roleSettings returns checkerSettings with the project's commands for role, and
+// what to add to the answer if some of them are not used.
+func roleSettings(ctx context.Context, commands *db.CommandStore, taskID types.TaskID, role types.Role, cwd string) (settings, note string, err error) {
+	usable, note, err := commandsFor(commands, taskID, role)
+	if err != nil {
+		return "", "", err
+	}
+	if note != "" {
+		note = " " + note
+	}
+	settings, err = checkerSettings(ctx, cwd, usable)
+	return settings, note, err
 }
 
 func wakeError(taskID types.TaskID, role types.Role, err error) error {

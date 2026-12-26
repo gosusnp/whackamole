@@ -62,7 +62,28 @@ whack ui             # opens at http://localhost:8080
 whack ui --port 9000 # use a different port
 ```
 
-The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access. A proxy should pass the `Host` header through unchanged.
+The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access, including adding commands that agents run without a permission prompt. A proxy should pass the `Host` header through unchanged.
+
+---
+
+## 🧰 Project Commands
+
+List the commands agents should use to test and lint a project:
+
+```bash
+whack project command add myapp 'make test' --desc "Run the tests"
+whack project command add myapp 'make lint' --desc "Lint" --role coder --role reviewer
+whack project command list myapp
+whack project command rm myapp 'make lint'
+```
+
+The web UI does the same under **Agent commands**, where you can also edit a command and toggle its roles.
+
+- **Agents are told the commands** when they register on a task.
+- **Checkers run them without a permission prompt**, unsandboxed, with whatever code is in the checkout at the time. That code can do anything you can, including adding more commands. Add none that changes files, such as a formatter.
+- **The coder gets no new permission.**
+- **Commands run exactly as written**, so add each variant you need. Quotes, pipes, chaining and wildcards are not allowed: use a script or a make target.
+- **Changes apply to checkers started or woken afterwards.** Stop a running one (`claude agents` lists them) to take a command away from it.
 
 ---
 

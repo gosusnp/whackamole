@@ -303,4 +303,50 @@ func TestUIAPI(t *testing.T) {
 		}
 		assert.True(t, found, "History should contain project creation event")
 	})
+
+	t.Run("ProjectCommands", func(t *testing.T) {
+		history := db.NewHistoryStore(database)
+		p, err := db.NewProjectStore(database, history).Create("Commands", "cmds")
+		require.NoError(t, err)
+		url := server.URL + "/api/projects/" + strconv.FormatInt(int64(p.ID), 10) + "/commands"
+
+		post := func(body string) *http.Response {
+			resp, err := http.Post(url, "application/json", bytes.NewBufferString(body))
+			require.NoError(t, err)
+			return resp
+		}
+		assert.Equal(t, http.StatusCreated, post(`{"command":"go test ./...","description":"Tests","roles":[]}`).StatusCode)
+		assert.Equal(t, http.StatusBadRequest, post(`{"command":"a && b","description":"x"}`).StatusCode)
+
+		resp, err := http.Get(url)
+		require.NoError(t, err)
+		var commands []types.ProjectCommand
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&commands))
+		require.Len(t, commands, 1)
+		assert.Equal(t, types.CommandLine("go test ./..."), commands[0].Command)
+
+		put := func(command, next string) int {
+			req, err := http.NewRequest(http.MethodPut, url+"?command="+command, bytes.NewBufferString(`{"command":"`+next+`","description":"All tests","roles":["reviewer"]}`))
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			return resp.StatusCode
+		}
+		assert.Equal(t, http.StatusOK, put("go+test+.%2F...", "go test ./..."))
+		assert.Equal(t, http.StatusNotFound, put("nope", "nope"))
+
+		remove := func() int {
+			req, err := http.NewRequest(http.MethodDelete, url+"?command=go+test+.%2F...", nil)
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			return resp.StatusCode
+		}
+		assert.Equal(t, http.StatusNoContent, remove())
+		assert.Equal(t, http.StatusNotFound, remove())
+
+		resp, err = http.Get(server.URL + "/api/projects/999/commands")
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	})
 }

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -28,7 +29,8 @@ var uiCmd = &cobra.Command{
 
 The UI has no authentication. It listens on this machine only and answers to
 localhost, 127.0.0.1, ::1 and any name given with --allow-host. Whoever can reach
-an allowed name, for example through a reverse proxy, has full access.`,
+an allowed name, for example through a reverse proxy, has full access, including
+adding commands that agents run without a permission prompt.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetInt("port")
 		values, _ := cmd.Flags().GetStringArray("allow-host")
@@ -76,6 +78,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerTaskHandlers(mux, taskStore)
 	registerConfigHandlers(mux, configStore)
 	registerHistoryHandlers(mux, historyStore)
+	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
 
 	// Static File Server
 	mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -191,6 +194,108 @@ func registerProjectHandlers(mux *http.ServeMux, store *db.ProjectStore) {
 			return
 		}
 		if err := store.Delete(types.ProjectID(id)); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// registerCommandHandlers serves the commands of a project, which checkers run
+// without a permission prompt. Like the rest of the UI, it has no authentication.
+func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, store *db.CommandStore) {
+	// project returns the project of the request, or answers why there is none.
+	project := func(w http.ResponseWriter, r *http.Request) (*types.Project, bool) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "invalid id", http.StatusBadRequest)
+			return nil, false
+		}
+		p, err := projects.Get(types.ProjectID(id))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return nil, false
+		}
+		return p, true
+	}
+	writeJSON := func(w http.ResponseWriter, status int, value any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(value)
+	}
+
+	mux.HandleFunc("GET /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		commands, err := store.List(p.ID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, commands)
+	})
+
+	mux.HandleFunc("POST /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		var c types.ProjectCommand
+		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		c.ProjectID = p.ID
+		added, err := store.Add(c)
+		if errors.Is(err, db.ErrInvalidCommand) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusCreated, added)
+	})
+
+	// The command is in the query, as it may hold slashes.
+	mux.HandleFunc("PUT /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		var c types.ProjectCommand
+		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		c.ProjectID = p.ID
+		updated, err := store.Update(types.CommandLine(r.URL.Query().Get("command")), c)
+		switch {
+		case errors.Is(err, db.ErrCommandNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.Is(err, db.ErrInvalidCommand):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		default:
+			writeJSON(w, http.StatusOK, updated)
+		}
+	})
+
+	mux.HandleFunc("DELETE /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		err := store.Remove(p.ID, types.CommandLine(r.URL.Query().Get("command")))
+		if errors.Is(err, db.ErrCommandNotFound) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -373,5 +478,5 @@ func registerConfigHandlers(mux *http.ServeMux, store *db.ConfigStore) {
 func init() {
 	rootCmd.AddCommand(uiCmd)
 	uiCmd.Flags().IntP("port", "P", 8080, "Port to run the UI on")
-	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only")
+	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only. Whoever reaches it has full access, including adding commands agents run unprompted")
 }

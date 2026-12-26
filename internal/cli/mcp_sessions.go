@@ -27,13 +27,13 @@ func currentSession() callerSession {
 	return callerSession{id: types.SessionID(os.Getenv("CLAUDE_CODE_SESSION_ID")), cwd: cwd}
 }
 
-func addSessionTools(s *server.MCPServer, store *db.SessionStore, caller callerSession) {
+func addSessionTools(s *server.MCPServer, store *db.SessionStore, commands *db.CommandStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("register_session",
 		mcp.WithDescription("Record your own session as holding a role on a task. Returns the rules for your role. "+
 			"Refused if another session holds the role: only the user can release it."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Your role: one of "+types.JoinRoles(types.Roles))),
-	), registerSessionHandler(store, caller))
+	), registerSessionHandler(store, commands, caller))
 
 	s.AddTool(mcp.NewTool("find_crew",
 		mcp.WithDescription("List the sessions on a task. Message one by its sessionName."),
@@ -41,7 +41,7 @@ func addSessionTools(s *server.MCPServer, store *db.SessionStore, caller callerS
 	), findCrewHandler(store))
 }
 
-func registerSessionHandler(store *db.SessionStore, caller callerSession) server.ToolHandlerFunc {
+func registerSessionHandler(store *db.SessionStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		taskID, err := request.RequireFloat("taskId")
 		if err != nil {
@@ -63,6 +63,21 @@ func registerSessionHandler(store *db.SessionStore, caller callerSession) server
 		rules, err := crewPrompt(session.Role)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
+		}
+
+		usable, note, err := commandsFor(commands, session.TaskID, session.Role)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if len(usable) > 0 {
+			section, err := commandsPrompt(session.Role, usable)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			rules += "\n" + section
+		}
+		if note != "" {
+			rules += "\n" + note
 		}
 
 		return mcp.NewToolResultText(fmt.Sprintf(

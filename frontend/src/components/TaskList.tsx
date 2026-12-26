@@ -12,10 +12,12 @@ import { Button } from './ui/Button';
 import { TaskItem } from './TaskItem';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { CleanupTasksDialog } from './CleanupTasksDialog';
+import { AgentCommandsDialog } from './AgentCommandsDialog';
 import type { Task } from '../types';
 
 interface TaskListProps {
   projectId: number;
+  projectName?: string;
   taskUpdateEvent?: {
     projectId: number;
     taskId: number;
@@ -24,7 +26,7 @@ interface TaskListProps {
   } | null;
 }
 
-export function TaskList({ projectId, taskUpdateEvent }: TaskListProps) {
+export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +137,7 @@ export function TaskList({ projectId, taskUpdateEvent }: TaskListProps) {
           {hasDoneTasks && (
             <CleanupTasksDialog projectId={projectId} onTasksCleaned={handleTasksCleaned} />
           )}
+          <AgentCommandsDialog projectId={projectId} projectName={projectName} />
           <CreateTaskDialog projectId={projectId} onTaskCreated={handleTaskCreated} />
         </Row>
       </Row>

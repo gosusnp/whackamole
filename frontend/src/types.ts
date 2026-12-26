@@ -28,6 +28,16 @@ export interface GlobalConfig {
   value: string;
 }
 
+export const ROLES = ['coder', 'reviewer', 'ux', 'security', 'architect', 'prompt'] as const;
+export type Role = (typeof ROLES)[number];
+
+export interface ProjectCommand {
+  command: string;
+  description: string;
+  /** Empty means every role. */
+  roles: Role[];
+}
+
 export interface History {
   id: number;
   createdAt: string;

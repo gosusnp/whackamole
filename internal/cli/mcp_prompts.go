@@ -21,6 +21,7 @@ var (
 
 	instructionsPrompt = readPrompt("instructions")
 	briefTemplate      = template.Must(template.New("brief").Parse(readPrompt("brief")))
+	commandsTemplate   = template.Must(template.New("commands").Parse(readPrompt("commands")))
 )
 
 // readPrompt returns an embedded prompt that must exist.
@@ -56,6 +57,21 @@ func crewPrompt(role types.Role) (string, error) {
 		parts[i] = readPrompt(name)
 	}
 	return strings.Join(parts, "\n"), nil
+}
+
+// commandsPrompt returns the section of a role's rules that lists the project's
+// commands.
+func commandsPrompt(role types.Role, commands []types.ProjectCommand) (string, error) {
+	data := struct {
+		Checker  bool
+		Commands []types.ProjectCommand
+	}{slices.Contains(types.CheckerRoles, role), commands}
+
+	var b strings.Builder
+	if err := commandsTemplate.Execute(&b, data); err != nil {
+		return "", fmt.Errorf("failed to list the project commands: %w", err)
+	}
+	return b.String(), nil
 }
 
 // serverInstructions returns what a session is told when it connects: how to

@@ -14,6 +14,7 @@ import { Text } from '../components/ui/Text';
 
 export function DesignElements() {
   const [toggleValue, setToggleValue] = useState('left');
+  const [chips, setChips] = useState<string[]>(['one']);
 
   const tabItems = [
     {
@@ -39,6 +40,21 @@ export function DesignElements() {
       label: 'Interactive',
       content: (
         <Columns vertical>
+          <Column>
+            <Card title="Toggle Chips">
+              <ToggleGroup
+                type="multiple"
+                items={[
+                  { value: 'one', label: 'one' },
+                  { value: 'two', label: 'two' },
+                  { value: 'three', label: 'three' },
+                ]}
+                value={chips}
+                label="Example"
+                onValueChange={setChips}
+              />
+            </Card>
+          </Column>
           <Column>
             <Card title="Popover & Toggle Group">
               <div className="flex items-center gap-4">

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -49,7 +50,9 @@ func TestOpenCrew(t *testing.T) {
 
 	type fixture struct {
 		dir      string
+		database *sql.DB
 		sessions *db.SessionStore
+		commands *db.CommandStore
 		open     func(caller types.SessionID, roles ...any) (string, bool)
 	}
 
@@ -71,13 +74,14 @@ func TestOpenCrew(t *testing.T) {
 		t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "parent-token")
 
 		sessions := db.NewSessionStore(database)
+		commands := db.NewCommandStore(database)
 		_, err = sessions.Register(1, types.RoleCoder, "coder-session", dir)
 		require.NoError(t, err)
 
 		handlers := map[types.SessionID]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){}
 		open := func(caller types.SessionID, roles ...any) (string, bool) {
 			if handlers[caller] == nil {
-				handlers[caller] = openCrewHandler(sessions, callerSession{id: caller, cwd: dir})
+				handlers[caller] = openCrewHandler(sessions, commands, callerSession{id: caller, cwd: dir})
 			}
 			req := mcp.CallToolRequest{}
 			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles}
@@ -85,7 +89,7 @@ func TestOpenCrew(t *testing.T) {
 			require.NoError(t, err)
 			return result.Content[0].(mcp.TextContent).Text, result.IsError
 		}
-		return fixture{dir: dir, sessions: sessions, open: open}
+		return fixture{dir: dir, database: database, sessions: sessions, commands: commands, open: open}
 	}
 
 	list := func(t *testing.T, f fixture, file string, sessions ...claudeSession) {
@@ -108,7 +112,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, `started in the background, message "p1-1-reviewer"`)
 
 		calls := read(f, "calls")
-		settings, err := checkerSettings(t.Context(), f.dir)
+		settings, err := checkerSettings(t.Context(), f.dir, nil)
 		require.NoError(t, err)
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
@@ -125,6 +129,44 @@ func TestOpenCrew(t *testing.T) {
 		require.False(t, isError, text)
 		assert.Contains(t, text, "already running")
 		assert.Equal(t, calls, read(f, "calls"))
+	})
+
+	t.Run("allows the project's commands", func(t *testing.T) {
+		f := setup(t)
+		_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
+		require.NoError(t, err)
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Contains(t, read(f, "calls"), `"Bash(make ci)"`)
+	})
+
+	t.Run("wakes with the project's commands", func(t *testing.T) {
+		f := setup(t)
+		_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
+		require.NoError(t, err)
+		_, err = f.database.Exec("INSERT INTO project_commands (project_id, command, description) VALUES (1, '*', 'x')")
+		require.NoError(t, err)
+		_, err = f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
+		require.NoError(t, err)
+		list(t, f, "agents.json", stopped)
+		list(t, f, "after.json", reviewer)
+
+		const skipped = "1 stored project command(s) failed the checks"
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Contains(t, text, skipped)
+		assert.Contains(t, read(f, "calls"), `"Bash(make ci)"`)
+		assert.NotContains(t, read(f, "calls"), `"Bash(*)"`)
+
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"taskId": float64(1), "role": "reviewer"}
+		result, err := registerSessionHandler(f.sessions, f.commands, callerSession{id: "reviewer-session", cwd: f.dir})(t.Context(), req)
+		require.NoError(t, err)
+		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, "- `make ci`: All checks")
+		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, skipped)
 	})
 
 	t.Run("starts ux beside the reviewer", func(t *testing.T) {
@@ -153,7 +195,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, "woken")
-		settings, err := checkerSettings(t.Context(), own)
+		settings, err := checkerSettings(t.Context(), own, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--settings\n"+settings+"\n", read(f, "calls"))
 		resolved, err := filepath.EvalSymlinks(own)
@@ -257,7 +299,7 @@ func TestOpenCrew(t *testing.T) {
 
 func TestCheckerSettings(t *testing.T) {
 	rules := func(t *testing.T, cwd string) (allow, deny []string) {
-		settings, err := checkerSettings(t.Context(), cwd)
+		settings, err := checkerSettings(t.Context(), cwd, nil)
 		require.NoError(t, err)
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }

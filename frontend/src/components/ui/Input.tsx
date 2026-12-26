@@ -10,6 +10,7 @@ interface InputProps {
   type?: 'text' | 'number' | 'email' | 'password';
   autoFocus?: boolean;
   className?: string;
+  'aria-label'?: string;
 }
 
 export function Input({
@@ -19,6 +20,7 @@ export function Input({
   type = 'text',
   autoFocus,
   className: extraClassName,
+  'aria-label': ariaLabel,
 }: InputProps) {
   const baseClassName = 'input-base';
   const fullClassName = extraClassName ? `${baseClassName} ${extraClassName}` : baseClassName;
@@ -31,6 +33,7 @@ export function Input({
       onInput={(e) => onValueChange((e.target as HTMLInputElement).value)}
       placeholder={placeholder}
       autoFocus={autoFocus}
+      aria-label={ariaLabel}
     />
   );
 }

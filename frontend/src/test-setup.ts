@@ -4,7 +4,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { afterEach } from 'vitest';
+import { afterEach, afterAll } from 'vitest';
 import { cleanup } from '@testing-library/preact';
 import { vi } from 'vitest';
 
@@ -44,3 +44,7 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: vi.fn(),
   })),
 });
+
+// Preact may still have a frame timer pending when a test file ends. Let it fire
+// before jsdom is torn down, or it fails on a missing cancelAnimationFrame.
+afterAll(() => new Promise((resolve) => setTimeout(resolve, 50)));

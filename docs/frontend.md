@@ -42,6 +42,7 @@ All "Gold Standard" elements are demoed at the `/design-elements` route.
 | `Columns` | Layout primitive for horizontal or vertical (`vertical` prop) stacking. |
 | `Column` | Child component for `Columns` to define flexible grid items. |
 | `Tabs` | Accessible tabbed interface powered by Radix UI. |
+| `ToggleGroup` | Pick one of a set, or several with `type="multiple"`, powered by Radix UI. |
 
 ## CLI Integration
 

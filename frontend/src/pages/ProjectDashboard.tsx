@@ -166,7 +166,13 @@ export function ProjectDashboard() {
     id: String(project.id),
     label: project.name,
     notificationCount: notifications[project.id],
-    content: <TaskList projectId={project.id} taskUpdateEvent={taskUpdateEvent} />,
+    content: (
+      <TaskList
+        projectId={project.id}
+        projectName={project.name}
+        taskUpdateEvent={taskUpdateEvent}
+      />
+    ),
     extra: (
       <DeleteProjectDialog
         projectId={project.id}

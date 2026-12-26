@@ -9,6 +9,8 @@ import viteConfig from './vite.config';
 export default mergeConfig(viteConfig, defineConfig({
   test: {
     environment: 'jsdom',
+    // Lets the react -> preact/compat alias reach into Radix.
+    server: { deps: { inline: [/@radix-ui/] } },
     setupFiles: ['./src/test-setup.ts'],
   },
 }));
