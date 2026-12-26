@@ -146,7 +146,7 @@ export function DesignElements() {
                 title="Completed Task"
                 className="card-type-container card-type-feat card-recession"
               >
-                <Text>This is a completed task (40% opacity).</Text>
+                <Text>This is a completed task (85% opacity).</Text>
               </Card>
             </Grid>
           </Column>

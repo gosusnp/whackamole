@@ -19,15 +19,9 @@
   --color-type-feat: var(--type-feat);
   --color-type-bug: var(--type-bug);
   --color-type-refactor: var(--type-refactor);
-  --color-type-docs: var(--type-docs);
   --color-type-chore: var(--type-chore);
 
-  --color-status-not-started: var(--status-not-started);
-  --color-status-in-progress: var(--status-in-progress);
-  --color-status-review: var(--status-review);
-  --color-status-blocked: var(--status-blocked);
-  --color-status-completed: var(--status-completed);
-  --color-status-closed: var(--status-closed);
+  --color-danger-fill: var(--danger-fill);
 }
 
 :root {
@@ -42,18 +36,23 @@
   --accent-blue: #2563eb;
   --accent-blue-hover: #1d4ed8;
 
-  --type-bug: #FF453A;
-  --type-feat: #00ADD8;
-  --type-refactor: #BF5AF2;
-  --type-docs: #94A3B8;
-  --type-chore: #94A3B8;
+  --slate: #606F85;
 
-  --status-not-started: #64748B;
-  --status-in-progress: #00ADD8;
-  --status-review: #FFCC00;
-  --status-blocked: #FF453A;
-  --status-completed: #34C759;
-  --status-closed: #475569;
+  --type-bug: #D60C00;
+  --type-feat: #007694;
+  --type-refactor: #A517ED;
+  --type-docs: var(--slate);
+  --type-chore: var(--slate);
+
+  --status-not-started: var(--slate);
+  --status-in-progress: var(--type-feat);
+  --status-review: #9D5E00;
+  --status-blocked: var(--type-bug);
+  --status-completed: #0A7E27;
+  --status-closed: var(--slate);
+
+  /* Behind white text */
+  --danger-fill: var(--type-bug);
 
   --logo-filter: none;
 
@@ -72,18 +71,17 @@
   --accent-blue: #60a5fa;
   --accent-blue-hover: #93c5fd;
 
-  --type-bug: #FF453A;
-  --type-feat: #00ADD8;
-  --type-refactor: #BF5AF2;
-  --type-docs: #94A3B8;
-  --type-chore: #94A3B8;
+  --slate: #94A3B8;
 
-  --status-not-started: #64748B;
-  --status-in-progress: #00ADD8;
+  --type-bug: #FF6961;
+  --type-feat: #00ADD8;
+  --type-refactor: #CB7DF6;
+
   --status-review: #FFCC00;
-  --status-blocked: #FF453A;
   --status-completed: #34C759;
-  --status-closed: #475569;
+
+  /* Darker than --type-bug, for the white text */
+  --danger-fill: #FF453A;
 
   --logo-filter: invert(1);
 }
@@ -135,7 +133,7 @@
     @apply text-type-bug hover:bg-type-bug/10 hover:border-type-bug/30 hover:text-type-bug;
   }
   .btn-destructive-large {
-    @apply flex items-center whitespace-nowrap bg-type-bug hover:bg-type-bug/90 border-none px-6 py-2 shadow-lg text-white font-bold transition-all duration-150;
+    @apply flex items-center whitespace-nowrap bg-danger-fill hover:bg-danger-fill/90 border-none px-6 py-2 shadow-lg text-white font-bold transition-all duration-150;
   }
 
   /* Form Elements */
@@ -163,22 +161,9 @@
   .removable-chips { @apply flex flex-wrap gap-1; }
   .removable-chip {
     @apply flex items-center gap-1 rounded border px-2 py-1 text-xs font-bold uppercase tracking-tight;
-    color: var(--chip-color);
-    border-color: color-mix(in srgb, var(--chip-color) 30%, transparent);
-    background-color: color-mix(in srgb, var(--chip-color) 10%, transparent);
+    @apply text-(--category-color) border-(--category-color)/30 bg-(--category-color)/10;
   }
-  .removable-chip:hover { background-color: color-mix(in srgb, var(--chip-color) 20%, transparent); }
-  .removable-chip[data-value="feat"] { --chip-color: var(--type-feat); }
-  .removable-chip[data-value="bug"] { --chip-color: var(--type-bug); }
-  .removable-chip[data-value="refactor"] { --chip-color: var(--type-refactor); }
-  .removable-chip[data-value="docs"] { --chip-color: var(--type-docs); }
-  .removable-chip[data-value="chore"] { --chip-color: var(--type-chore); }
-  .removable-chip[data-value="notStarted"] { --chip-color: var(--status-not-started); }
-  .removable-chip[data-value="inProgress"] { --chip-color: var(--status-in-progress); }
-  .removable-chip[data-value="review"] { --chip-color: var(--status-review); }
-  .removable-chip[data-value="blocked"] { --chip-color: var(--status-blocked); }
-  .removable-chip[data-value="completed"] { --chip-color: var(--status-completed); }
-  .removable-chip[data-value="closed"] { --chip-color: var(--status-closed); }
+  .removable-chip:hover { @apply bg-(--category-color)/20; }
 
   /* Agent commands: every entry has the same columns */
   .command-list { @apply flex flex-col gap-3; }
@@ -205,7 +190,7 @@
     @apply border-type-bug/50;
   }
   .card-recession {
-    opacity: 0.4;
+    opacity: 0.85;
     transition: opacity 0.2s ease-in-out;
   }
   .card-deletion-overlay {
@@ -285,70 +270,35 @@
 
   /* Interaction: Toggle Group */
   .toggle-group-root { @apply flex gap-1 bg-bg-muted p-1 rounded border border-border-base; }
+  /* Items without a category colour are neutral, and brand blue when on. */
   .toggle-group-item {
-    @apply px-3 py-1.5 text-xs font-bold text-text-muted rounded transition-colors uppercase tracking-tight whitespace-nowrap;
-    @apply hover:text-text-base;
+    @apply px-3 py-1.5 text-xs font-bold rounded transition-colors uppercase tracking-tight whitespace-nowrap;
+    @apply text-(--category-color,var(--text-mute)) hover:text-(--category-color,var(--text-main));
+    /* Invalid, so unused, without a category colour */
+    --category-wash: color-mix(in srgb, var(--category-color) 5%, transparent);
   }
-  
-  .toggle-group-item[data-value="feat"] { @apply text-type-feat; }
-  .toggle-group-item[data-value="bug"] { @apply text-type-bug; }
-  .toggle-group-item[data-value="refactor"] { @apply text-type-refactor; }
-  .toggle-group-item[data-value="docs"] { @apply text-type-docs; }
-  .toggle-group-item[data-value="chore"] { @apply text-type-chore; }
-  
-  .toggle-group-item[data-value="notStarted"] { @apply text-status-not-started; }
-  .toggle-group-item[data-value="inProgress"] { @apply text-status-in-progress; }
-  .toggle-group-item[data-value="review"] { @apply text-status-review; }
-  .toggle-group-item[data-value="blocked"] { @apply text-status-blocked; }
-  .toggle-group-item[data-value="completed"] { @apply text-status-completed; }
-  .toggle-group-item[data-value="closed"] { @apply text-status-closed; }
+  /* Not inherited from a card around the group */
+  :where(.toggle-group-item) { --category-color: initial; }
+  .toggle-group-item[data-state="off"]:hover {
+    @apply shadow-sm;
+    background-color: var(--category-wash, var(--bg-card));
+  }
+  .toggle-group-item[data-state="on"] {
+    @apply text-(--category-color,var(--accent-blue)) bg-(--category-color,var(--accent-blue))/10 border-(--category-color,var(--accent-blue))/30;
+  }
 
-  /* Hover states for unselected items */
-  .toggle-group-item[data-state="off"]:hover { @apply bg-bg-surface shadow-sm; }
-  .toggle-group-item[data-state="off"][data-value="feat"]:hover { @apply bg-type-feat/5; }
-  .toggle-group-item[data-state="off"][data-value="bug"]:hover { @apply bg-type-bug/5; }
-  .toggle-group-item[data-state="off"][data-value="refactor"]:hover { @apply bg-type-refactor/5; }
-  .toggle-group-item[data-state="off"][data-value="docs"]:hover { @apply bg-type-docs/5; }
-  .toggle-group-item[data-state="off"][data-value="chore"]:hover { @apply bg-type-chore/5; }
-  
-  .toggle-group-item[data-state="off"][data-value="notStarted"]:hover { @apply bg-status-not-started/5; }
-  .toggle-group-item[data-state="off"][data-value="inProgress"]:hover { @apply bg-status-in-progress/5; }
-  .toggle-group-item[data-state="off"][data-value="review"]:hover { @apply bg-status-review/5; }
-  .toggle-group-item[data-state="off"][data-value="blocked"]:hover { @apply bg-status-blocked/5; }
-  .toggle-group-item[data-state="off"][data-value="completed"]:hover { @apply bg-status-completed/5; }
-  .toggle-group-item[data-state="off"][data-value="closed"]:hover { @apply bg-status-closed/5; }
-
-  .toggle-group-item[data-state="on"] { @apply bg-brand-primary/10 text-brand-primary border-brand-primary/30; }
-  
-  .toggle-group-item[data-state="on"][data-value="feat"] { @apply bg-type-feat/10 text-type-feat border-type-feat/30; }
-  .toggle-group-item[data-state="on"][data-value="bug"] { @apply bg-type-bug/10 text-type-bug border-type-bug/30; }
-  .toggle-group-item[data-state="on"][data-value="refactor"] { @apply bg-type-refactor/10 text-type-refactor border-type-refactor/30; }
-  .toggle-group-item[data-state="on"][data-value="docs"] { @apply bg-type-docs/10 text-type-docs border-type-docs/30; }
-  .toggle-group-item[data-state="on"][data-value="chore"] { @apply bg-type-chore/10 text-type-chore border-type-chore/30; }
-  
-  .toggle-group-item[data-state="on"][data-value="notStarted"] { @apply bg-status-not-started/10 text-status-not-started border-status-not-started/30; }
-  .toggle-group-item[data-state="on"][data-value="inProgress"] { @apply bg-status-in-progress/10 text-status-in-progress border-status-in-progress/30; }
-  .toggle-group-item[data-state="on"][data-value="review"] { @apply bg-status-review/10 text-status-review border-status-review/30; }
-  .toggle-group-item[data-state="on"][data-value="blocked"] { @apply bg-status-blocked/10 text-status-blocked border-status-blocked/30; }
-  .toggle-group-item[data-state="on"][data-value="completed"] { @apply bg-status-completed/10 text-status-completed border-status-completed/30; }
-  .toggle-group-item[data-state="on"][data-value="closed"] { @apply bg-status-closed/10 text-status-closed border-status-closed/30; }
-
-  /* Task Type Categories */
-  .card-type-feat { 
-    --category-color: var(--type-feat);
-  }
-  .card-type-bug { 
-    --category-color: var(--type-bug);
-  }
-  .card-type-refactor { 
-    --category-color: var(--type-refactor);
-  }
-  .card-type-docs { 
-    --category-color: var(--type-docs);
-  }
-  .card-type-chore { 
-    --category-color: var(--type-chore);
-  }
+  /* The one colour of each task type and status */
+  .badge-feat, .card-type-feat, [data-value="feat"] { --category-color: var(--type-feat); }
+  .badge-bug, .card-type-bug, [data-value="bug"] { --category-color: var(--type-bug); }
+  .badge-refactor, .card-type-refactor, [data-value="refactor"] { --category-color: var(--type-refactor); }
+  .badge-docs, .card-type-docs, [data-value="docs"] { --category-color: var(--type-docs); }
+  .badge-chore, .card-type-chore, [data-value="chore"] { --category-color: var(--type-chore); }
+  .badge-status-notStarted, [data-value="notStarted"] { --category-color: var(--status-not-started); }
+  .badge-status-inProgress, [data-value="inProgress"] { --category-color: var(--status-in-progress); }
+  .badge-status-review, [data-value="review"] { --category-color: var(--status-review); }
+  .badge-status-blocked, [data-value="blocked"] { --category-color: var(--status-blocked); }
+  .badge-status-completed, [data-value="completed"] { --category-color: var(--status-completed); }
+  .badge-status-closed, [data-value="closed"] { --category-color: var(--status-closed); }
 
   .card-type-container {
     @apply relative overflow-hidden;
@@ -366,19 +316,15 @@
   }
 
   /* Badge Styles */
-  .badge-feat { @apply bg-type-feat/10 text-type-feat border border-type-feat/20; }
-  .badge-bug { @apply bg-type-bug/10 text-type-bug border border-type-bug/20; }
-  .badge-refactor { @apply bg-type-refactor/10 text-type-refactor border border-type-refactor/20; }
-  .badge-docs { @apply bg-type-docs/10 text-type-docs border border-type-docs/20; }
-  .badge-chore { @apply bg-type-chore/10 text-type-chore border border-type-chore/20; }
-  
+  .badge-feat, .badge-bug, .badge-refactor, .badge-docs, .badge-chore {
+    @apply bg-(--category-color)/10 text-(--category-color) border border-(--category-color)/20;
+  }
+
   /* Status Badge Styles */
-  .badge-status-notStarted { @apply text-status-not-started border-status-not-started/30 hover:bg-status-not-started/10; }
-  .badge-status-inProgress { @apply text-status-in-progress border-status-in-progress/30 hover:bg-status-in-progress/10; }
-  .badge-status-review { @apply text-status-review border-status-review/30 hover:bg-status-review/10; }
-  .badge-status-blocked { @apply text-status-blocked border-status-blocked/30 hover:bg-status-blocked/10; }
-  .badge-status-completed { @apply text-status-completed border-status-completed/30 hover:bg-status-completed/10; }
-  .badge-status-closed { @apply text-status-closed border-status-closed/30 hover:bg-status-closed/10; }
+  .badge-status-notStarted, .badge-status-inProgress, .badge-status-review,
+  .badge-status-blocked, .badge-status-completed, .badge-status-closed {
+    @apply text-(--category-color) border-(--category-color)/30 hover:bg-(--category-color)/10;
+  }
 
   /* Everything below overrides classes above, so it stays last. */
 
