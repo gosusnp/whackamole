@@ -43,6 +43,7 @@ var parentSessionEnv = []string{
 
 // claudeSession is an entry of `claude agents --json`.
 type claudeSession struct {
+	ID        string          `json:"id"` // names a background session to claude
 	SessionID types.SessionID `json:"sessionId"`
 	Name      string          `json:"name"`
 	Cwd       string          `json:"cwd"`
@@ -225,13 +226,19 @@ func (l *sessionList) refresh(ctx context.Context) error {
 
 // running returns the first running session that matches, or nil.
 func (l *sessionList) running(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
+	return l.find(ctx, func(s claudeSession) bool { return s.PID != 0 && match(s) })
+}
+
+// find returns the first listed session, running or stopped, that matches, or
+// nil.
+func (l *sessionList) find(ctx context.Context, match func(claudeSession) bool) (*claudeSession, error) {
 	if !l.read {
 		if err := l.refresh(ctx); err != nil {
 			return nil, err
 		}
 	}
 	for _, s := range l.sessions {
-		if s.PID != 0 && match(s) {
+		if match(s) {
 			return &s, nil
 		}
 	}
@@ -268,10 +275,17 @@ func byName(name string) func(claudeSession) bool {
 	return func(s claudeSession) bool { return s.Name == name }
 }
 
+// backgrounded matches what `claude --bg` prints: the start of the ID of the
+// session it runs, which is not the resumed one if it made a copy.
+var backgrounded = regexp.MustCompile(`backgrounded · ([0-9a-f]{8})\b`)
+
+var ansiColour = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
 func addCrewTools(s *server.MCPServer, store *db.SessionStore, commands *db.CommandStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("open_crew",
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
-			"or starts a background one. Only for the registered coder of the task: call register_session first."),
+			"or starts a background one if there is none or claude no longer lists it. "+
+			"Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
 	), openCrewHandler(store, commands, caller))
@@ -363,19 +377,16 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 		return fmt.Sprintf("already running but not registered yet, message %q", s.Name), nil
 	}
 
+	var gone *types.Session
 	if registered != nil {
-		settings, note, err := roleSettings(ctx, commands, taskID, role, registered.Cwd)
+		old, err := sessions.find(ctx, byID(registered.SessionID))
 		if err != nil {
 			return "", err
 		}
-		if _, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID), "--settings", settings); err != nil {
-			return "", wakeError(taskID, role, err)
+		if old != nil {
+			return wakeRole(ctx, store, commands, sessions, *registered, *old)
 		}
-		s, err := sessions.await(ctx, byID(registered.SessionID))
-		if err != nil {
-			return "", wakeError(taskID, role, err)
-		}
-		return fmt.Sprintf("woken, message %q", s.Name) + note, nil
+		gone = registered
 	}
 
 	// The coder's session may not have the registered name.
@@ -389,7 +400,7 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 	}
 
 	// Set the permission mode, or the settings' defaultMode could start the
-	// session with permission checks bypassed. Waking restores it.
+	// session with permission checks bypassed.
 	brief, err := briefPrompt(briefData{Role: role, TaskID: taskID, CoderName: coderName})
 	if err != nil {
 		return "", err
@@ -398,20 +409,73 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 	if err != nil {
 		return "", err
 	}
+	// Freed before the start, as the new session registers itself at once.
+	var replaced, freed string
+	if gone != nil {
+		if err := store.ReleaseHolder(taskID, role, gone.SessionID); err != nil {
+			return "", err
+		}
+		replaced = " It replaces a session claude no longer lists: it has none of that conversation, and now owns the role's findings."
+		freed = " (the role is now free: claude no longer lists the session that held it)"
+	}
 	if _, err := runClaude(ctx, caller.cwd, "--bg", "-n", name, "--permission-mode", "default",
 		"--settings", settings, brief); err != nil {
-		return "", err
+		return "", fmt.Errorf("%w%s", err, freed)
 	}
 	s, err = sessions.await(ctx, byName(name))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w%s", err, freed)
 	}
 	// Register it now, so that it is woken rather than duplicated even if it
 	// stops before registering itself.
 	if _, err := store.Register(taskID, role, s.SessionID, caller.cwd); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + note, nil
+	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + replaced + note, nil
+}
+
+// wakeRole continues the stopped session old, which holds registered. Given
+// flags, claude does that in a copy under a new ID: the role moves to the copy,
+// and old is removed from claude's list. Its conversation stays on disk.
+func wakeRole(ctx context.Context, store *db.SessionStore, commands *db.CommandStore, sessions *sessionList, registered types.Session, old claudeSession) (string, error) {
+	taskID, role := registered.TaskID, registered.Role
+	settings, note, err := roleSettings(ctx, commands, taskID, role, registered.Cwd)
+	if err != nil {
+		return "", err
+	}
+	// A copy does not keep the permission mode.
+	out, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID),
+		"--permission-mode", "default", "--settings", settings)
+	if err != nil {
+		return "", wakeError(taskID, role, err)
+	}
+	// From here a copy may be running under the role's name.
+	failed := func(err error) error {
+		return wakeError(taskID, role, fmt.Errorf("%w. A copy of the session may be running: see `claude agents`", err))
+	}
+	// claude may colour its output, if told to by the environment.
+	started := backgrounded.FindSubmatch(ansiColour.ReplaceAll(out, nil))
+	if started == nil {
+		return "", failed(errors.New("claude did not say which session it started"))
+	}
+	// Never by name alone: anyone can start a session under the role's name.
+	s, err := sessions.await(ctx, func(s claudeSession) bool {
+		return strings.HasPrefix(string(s.SessionID), string(started[1])) && s.Name == old.Name
+	})
+	if err != nil {
+		return "", failed(err)
+	}
+	if s.SessionID != registered.SessionID {
+		if err := store.Replace(taskID, role, registered.SessionID, s.SessionID); err != nil {
+			return "", failed(err)
+		}
+		if old.ID != "" {
+			if _, err := runClaude(ctx, "", "rm", old.ID); err != nil {
+				note += " The earlier session could not be removed and is still listed."
+			}
+		}
+	}
+	return fmt.Sprintf("woken, message %q", s.Name) + note, nil
 }
 
 // roleSettings returns checkerSettings with the project's commands for role, and

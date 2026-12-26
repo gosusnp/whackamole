@@ -36,7 +36,7 @@ Every question comes with the options and your recommendation.
 - A finding has a kind: `blocker` (bug, concrete security risk or breakage), `suggestion` (worthwhile improvement), `nit` (minor), or `question`.
 - A concrete security risk in the change must be addressed: it is a `blocker`, whoever finds it, and only the user can accept it: ask them before it is closed as declined or withdrawn for that reason. A minor or unlikely one is not a blocker and needs no question. A role may narrow what else it counts as a blocker, never this.
 - A vulnerability that was there before the change is not a finding and is not fixed in this task. Message the coder at once with where it is, the attack and a suggested new task, so the user hears of it.
-- Whoever adds it owns it. The assignee fixes or declines it. Only the owner closes it.
+- The role that adds it owns it, also after another session takes the role over. The assignee fixes or declines it. Only the owner closes it.
 - States: `open`, then `fixed` or `declined`, then `closed`. The owner can reopen it.
 - Two fix rounds at most.
 - Read findings with `list_findings`. Pass your own role when you write one; you can only act under it.

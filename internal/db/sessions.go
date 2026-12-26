@@ -23,8 +23,8 @@ func NewSessionStore(db *sql.DB) *SessionStore {
 }
 
 // Register records sessionID as holding role on a task. A role held by another
-// session is refused until the user releases it. A session holds at most one
-// role per task.
+// session is refused until the user releases it, or open_crew moves it with
+// Replace or ReleaseHolder. A session holds at most one role per task.
 func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID types.SessionID, cwd string) (*types.Session, error) {
 	role, err := types.ParseRole(string(role))
 	if err != nil {
@@ -46,14 +46,8 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 		return nil, err
 	}
 
-	var held types.Role
-	err = tx.QueryRow("SELECT role FROM sessions WHERE task_id = ? AND session_id = ? AND role != ?",
-		taskID, sessionID, role).Scan(&held)
-	if err == nil {
-		return nil, fmt.Errorf("this session is already the %s of task %d", held, taskID)
-	}
-	if err != sql.ErrNoRows {
-		return nil, fmt.Errorf("failed to check session: %w", err)
+	if err := checkNoOtherRole(tx, taskID, role, sessionID); err != nil {
+		return nil, err
 	}
 
 	var holder types.SessionID
@@ -146,6 +140,85 @@ func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.Sessio
 	}
 
 	return parsed, nil
+}
+
+// Replace moves a checker role from the session from to the session to. It is
+// for open_crew, when claude continues a checker under a new ID. Agents get no
+// tool for it.
+func (s *SessionStore) Replace(taskID types.TaskID, role types.Role, from, to types.SessionID) error {
+	if err := checkChecker(role); err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(to)) == "" {
+		return fmt.Errorf("session id cannot be empty")
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := checkNoOtherRole(tx, taskID, role, to); err != nil {
+		return err
+	}
+	res, err := tx.Exec("UPDATE sessions SET session_id = ? WHERE task_id = ? AND role = ? AND session_id = ?",
+		to, taskID, role, from)
+	if err != nil {
+		return fmt.Errorf("failed to replace session: %w", err)
+	}
+	if err := checkHeld(res, taskID, role); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+// ReleaseHolder frees a checker role only while holder has it. It is for
+// open_crew, when that session is gone. Agents get no tool for it.
+func (s *SessionStore) ReleaseHolder(taskID types.TaskID, role types.Role, holder types.SessionID) error {
+	if err := checkChecker(role); err != nil {
+		return err
+	}
+	res, err := s.db.Exec("DELETE FROM sessions WHERE task_id = ? AND role = ? AND session_id = ?", taskID, role, holder)
+	if err != nil {
+		return fmt.Errorf("failed to release session: %w", err)
+	}
+	return checkHeld(res, taskID, role)
+}
+
+func checkChecker(role types.Role) error {
+	if !slices.Contains(types.CheckerRoles, role) {
+		return fmt.Errorf("only a checker role can be moved, not %q", role)
+	}
+	return nil
+}
+
+func checkHeld(res sql.Result, taskID types.TaskID, role types.Role) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check the role: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("the %s of task %d changed in the meantime: call open_crew again", role, taskID)
+	}
+	return nil
+}
+
+// checkNoOtherRole rejects a session that holds another role on the task.
+func checkNoOtherRole(q rowQuerier, taskID types.TaskID, role types.Role, sessionID types.SessionID) error {
+	var held types.Role
+	err := q.QueryRow("SELECT role FROM sessions WHERE task_id = ? AND session_id = ? AND role != ?",
+		taskID, sessionID, role).Scan(&held)
+	if err == nil {
+		return fmt.Errorf("this session is already the %s of task %d", held, taskID)
+	}
+	if err != sql.ErrNoRows {
+		return fmt.Errorf("failed to check session: %w", err)
+	}
+	return nil
 }
 
 // Release frees a role so that another session can register for it. It is for

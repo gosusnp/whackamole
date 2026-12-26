@@ -31,6 +31,11 @@ if [ "$1" = agents ]; then
 	cat "$FAKE_DIR/agents.json"
 	exit
 fi
+if [ "$1" = rm ]; then
+	echo "$2" >> "$FAKE_DIR/removed"
+	[ ! -f "$FAKE_DIR/fail-rm" ]
+	exit
+fi
 printf '%s\n' "$@" >> "$FAKE_DIR/calls"
 echo "${CLAUDE_CODE_MESSAGING_TOKEN:-unset}" > "$FAKE_DIR/token"
 pwd > "$FAKE_DIR/pwd"
@@ -41,12 +46,18 @@ if [ -f "$FAKE_DIR/fail" ]; then
 	exit 1
 fi
 cp "$FAKE_DIR/after.json" "$FAKE_DIR/agents.json"
+if [ -f "$FAKE_DIR/stdout" ]; then
+	cat "$FAKE_DIR/stdout"
+else
+	echo "backgrounded · bbbbbbbb (idle)"
+fi
 `
 
 func TestOpenCrew(t *testing.T) {
 	coderSession := claudeSession{SessionID: "coder-session", Name: "my coder", PID: 1}
 	reviewer := claudeSession{SessionID: "reviewer-session", Name: "p1-1-reviewer", PID: 2}
-	stopped := claudeSession{SessionID: "reviewer-session", Name: "p1-1-reviewer"}
+	stopped := claudeSession{ID: "old-job", SessionID: "reviewer-session", Name: "p1-1-reviewer"}
+	copied := claudeSession{SessionID: "bbbbbbbb-copy", Name: "p1-1-reviewer", PID: 4}
 
 	type fixture struct {
 		dir      string
@@ -152,7 +163,7 @@ func TestOpenCrew(t *testing.T) {
 		_, err = f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
 		require.NoError(t, err)
 		list(t, f, "agents.json", stopped)
-		list(t, f, "after.json", reviewer)
+		list(t, f, "after.json", stopped, copied)
 
 		const skipped = "1 stored project command(s) failed the checks"
 		text, isError := f.open("coder-session", "reviewer")
@@ -163,7 +174,7 @@ func TestOpenCrew(t *testing.T) {
 
 		req := mcp.CallToolRequest{}
 		req.Params.Arguments = map[string]any{"taskId": float64(1), "role": "reviewer"}
-		result, err := registerSessionHandler(f.sessions, f.commands, callerSession{id: "reviewer-session", cwd: f.dir})(t.Context(), req)
+		result, err := registerSessionHandler(f.sessions, f.commands, callerSession{id: "bbbbbbbb-copy", cwd: f.dir})(t.Context(), req)
 		require.NoError(t, err)
 		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, "- `make ci`: All checks")
 		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, skipped)
@@ -184,30 +195,141 @@ func TestOpenCrew(t *testing.T) {
 		assert.True(t, isError)
 	})
 
-	t.Run("wakes a stopped session", func(t *testing.T) {
-		f := setup(t)
+	// held registers reviewer-session as the reviewer, working in the returned folder.
+	held := func(t *testing.T, f fixture) string {
 		own := t.TempDir()
 		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", own)
 		require.NoError(t, err)
+		return own
+	}
+	holder := func(t *testing.T, f fixture) types.SessionID {
+		crew, err := f.sessions.List(1)
+		require.NoError(t, err)
+		require.Len(t, crew, 2)
+		return crew[1].SessionID
+	}
+
+	t.Run("moves the role to the copy of a stopped session", func(t *testing.T) {
+		f := setup(t)
+		own := held(t, f)
 		list(t, f, "agents.json", stopped)
-		list(t, f, "after.json", reviewer)
+		list(t, f, "after.json", stopped, copied)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Equal(t, `reviewer: woken, message "p1-1-reviewer"`, text)
+		settings, err := checkerSettings(t.Context(), own, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--permission-mode\ndefault\n--settings\n"+settings+"\n", read(f, "calls"))
+		resolved, err := filepath.EvalSymlinks(own)
+		require.NoError(t, err)
+		assert.Equal(t, resolved+"\n", read(f, "pwd"))
+		assert.Equal(t, types.SessionID("bbbbbbbb-copy"), holder(t, f))
+		assert.Equal(t, "old-job\n", read(f, "removed"))
+	})
+
+	t.Run("says when the earlier session stays listed", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
+		list(t, f, "agents.json", stopped)
+		list(t, f, "after.json", stopped, copied)
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail-rm"), nil, 0o600))
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Contains(t, text, "could not be removed")
+		assert.Equal(t, types.SessionID("bbbbbbbb-copy"), holder(t, f))
+	})
+
+	t.Run("keeps a session that continues under its own ID", func(t *testing.T) {
+		f := setup(t)
+		_, err := f.sessions.Register(1, types.RoleReviewer, "aaaaaaaa-same", f.dir)
+		require.NoError(t, err)
+		same := claudeSession{ID: "aaaaaaaa", SessionID: "aaaaaaaa-same", Name: "p1-1-reviewer"}
+		running := same
+		running.PID = 5
+		list(t, f, "agents.json", same)
+		list(t, f, "after.json", running)
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "stdout"), []byte("backgrounded · aaaaaaaa\n"), 0o600))
 
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, "woken")
-		settings, err := checkerSettings(t.Context(), own, nil)
-		require.NoError(t, err)
-		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--settings\n"+settings+"\n", read(f, "calls"))
-		resolved, err := filepath.EvalSymlinks(own)
-		require.NoError(t, err)
-		assert.Equal(t, resolved+"\n", read(f, "pwd"))
+		assert.Equal(t, types.SessionID("aaaaaaaa-same"), holder(t, f))
+		assert.Empty(t, read(f, "removed"))
 	})
 
-	t.Run("does not replace a session that cannot be woken", func(t *testing.T) {
+	t.Run("reads a coloured answer", func(t *testing.T) {
 		f := setup(t)
-		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
-		require.NoError(t, err)
+		held(t, f)
+		list(t, f, "agents.json", stopped)
+		list(t, f, "after.json", stopped, copied)
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "stdout"), []byte("backgrounded · \x1b[36mbbbbbbbb\x1b[0m\n"), 0o600))
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Equal(t, types.SessionID("bbbbbbbb-copy"), holder(t, f))
+	})
+
+	t.Run("leaves the role when claude names no session", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
+		list(t, f, "agents.json", stopped)
+		list(t, f, "after.json", stopped, copied)
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "stdout"), []byte("done\n"), 0o600))
+
+		text, isError := f.open("coder-session", "reviewer")
+		assert.True(t, isError)
+		assert.Contains(t, text, "A copy of the session may be running")
+		assert.Equal(t, types.SessionID("reviewer-session"), holder(t, f))
+		assert.Empty(t, read(f, "removed"))
+	})
+
+	t.Run("says when a failed replacement freed the role", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
 		list(t, f, "agents.json")
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail"), nil, 0o600))
+
+		text, isError := f.open("coder-session", "reviewer")
+		assert.True(t, isError)
+		assert.Contains(t, text, "the role is now free")
+	})
+
+	t.Run("leaves the role when the copy cannot be told apart", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
+		other := copied
+		other.Name = "someone else"
+		list(t, f, "agents.json", stopped)
+		list(t, f, "after.json", stopped, other)
+
+		text, isError := f.open("coder-session", "reviewer")
+		assert.True(t, isError)
+		assert.Contains(t, text, "whack agent release 1 reviewer")
+		assert.Equal(t, types.SessionID("reviewer-session"), holder(t, f))
+		assert.Empty(t, read(f, "removed"))
+	})
+
+	t.Run("replaces a session that is no longer listed", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, copied)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Contains(t, text, "started in the background")
+		assert.Contains(t, text, "It replaces a session claude no longer lists")
+		assert.NotContains(t, read(f, "calls"), "--resume")
+		assert.Equal(t, types.SessionID("bbbbbbbb-copy"), holder(t, f))
+		assert.Empty(t, read(f, "removed"))
+	})
+
+	t.Run("does not replace a listed session that cannot be woken", func(t *testing.T) {
+		f := setup(t)
+		held(t, f)
+		list(t, f, "agents.json", stopped)
 		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail"), nil, 0o600))
 
 		text, isError := f.open("coder-session", "reviewer")
@@ -215,6 +337,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, "no conversation found")
 		assert.Contains(t, text, "whack agent release 1 reviewer")
 		assert.NotContains(t, read(f, "calls"), "-n\n")
+		assert.Equal(t, types.SessionID("reviewer-session"), holder(t, f))
 	})
 
 	t.Run("keeps session IDs out of claude errors", func(t *testing.T) {
@@ -224,7 +347,7 @@ func TestOpenCrew(t *testing.T) {
 				f := setup(t)
 				_, err := f.sessions.Register(1, types.RoleReviewer, id, f.dir)
 				require.NoError(t, err)
-				list(t, f, "agents.json")
+				list(t, f, "agents.json", claudeSession{SessionID: id, Name: "p1-1-reviewer"})
 				require.NoError(t, os.WriteFile(filepath.Join(f.dir, file), []byte("session "+id+"\n"), 0o600))
 
 				text, isError := f.open("coder-session", "reviewer")

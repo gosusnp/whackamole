@@ -52,7 +52,8 @@ The database path comes only from `--database`: it holds the agent content and p
 
 A task's **coder** session can bring in checking sessions with the `open_crew` MCP tool, which reuses, wakes or starts a Claude Code session per role.
 
-- **Roles:** each session registers for one role on a task. A held role cannot be taken over; only the user releases it.
+- **Roles:** each session registers for one role on a task. A held role cannot be taken over. The user can release it, and `open_crew` moves a checker's role to the session that continues or replaces it.
+- **Waking:** `claude --resume` with flags continues a stopped session in a copy under a new ID. `open_crew` passes them anyway, as without them the checker keeps the permissions it started with.
 - **Findings:** review results, stored per task. `FindingStore` decides who may change what. Unclosed findings block deleting or cleaning up their task, but deleting the project removes them.
 - **Prompts:** the rules agents follow are in [`internal/cli/prompts/`](../internal/cli/prompts/), each rule in one file only.
 - **Project commands:** one lookup gives both the commands an agent is told about and the ones a checker may run unprompted, so they cannot drift. A running session may learn of a new command before it is permitted to run it: permissions are set only when a session is started or woken.

@@ -107,6 +107,27 @@ func (s *SessionStoreTestSuite) TestReleaseThenRegister() {
 	s.Equal(types.SessionID("r2"), got.SessionID)
 }
 
+func (s *SessionStoreTestSuite) TestReplaceAndReleaseHolder() {
+	for role, id := range map[types.Role]types.SessionID{types.RoleCoder: "c1", types.RoleReviewer: "r1"} {
+		_, err := s.store.Register(s.task.ID, role, id, "")
+		s.Require().NoError(err)
+	}
+
+	s.ErrorContains(s.store.Replace(s.task.ID, types.RoleCoder, "c1", "c2"), "only a checker role")
+	s.ErrorContains(s.store.ReleaseHolder(s.task.ID, types.RoleCoder, "c1"), "only a checker role")
+	s.ErrorContains(s.store.Replace(s.task.ID, types.RoleReviewer, "r1", "c1"), "already the coder")
+	s.ErrorContains(s.store.Replace(s.task.ID, types.RoleReviewer, "r1", " "), "session id")
+	s.ErrorContains(s.store.Replace(s.task.ID, types.RoleReviewer, "stale", "r2"), "changed in the meantime")
+	s.ErrorContains(s.store.ReleaseHolder(s.task.ID, types.RoleReviewer, "stale"), "changed in the meantime")
+
+	s.Require().NoError(s.store.Replace(s.task.ID, types.RoleReviewer, "r1", "r2"))
+	s.Require().NoError(s.store.ReleaseHolder(s.task.ID, types.RoleReviewer, "r2"))
+	crew, err := s.store.List(s.task.ID)
+	s.NoError(err)
+	s.Require().Len(crew, 1)
+	s.Equal(types.SessionID("c1"), crew[0].SessionID)
+}
+
 func (s *SessionStoreTestSuite) TestOneRolePerSession() {
 	_, err := s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
 	s.Require().NoError(err)
