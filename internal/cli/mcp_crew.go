@@ -50,7 +50,7 @@ type claudeSession struct {
 }
 
 // checkerTools are the whack tools a checker runs without a prompt. Do not
-// allow the whole server: it can change and remove tasks.
+// allow the whole server: it can change, close and remove tasks.
 var checkerTools = []string{
 	"mcp__whackamole__register_session",
 	"mcp__whackamole__show_task",
@@ -98,7 +98,8 @@ func checkerSettings(ctx context.Context, cwd string, commands []types.ProjectCo
 	for _, dir := range projectDirs(ctx, cwd) {
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
 	}
-	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task", "mcp__whackamole__remove_task", deniedWhack)
+	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task",
+		"mcp__whackamole__close_task", "mcp__whackamole__remove_task", deniedWhack)
 	for _, verb := range checkerDeniedGit {
 		deny = append(deny, gitRules(verb)...)
 	}

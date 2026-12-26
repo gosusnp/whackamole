@@ -6,13 +6,17 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/gosusnp/whackamole/internal/db"
+	"github.com/gosusnp/whackamole/internal/types"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,6 +85,34 @@ func TestMCPHandlers(t *testing.T) {
 		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, "New Task")
 	})
 
+	t.Run("only close_task finishes a task", func(t *testing.T) {
+		call := func(handler server.ToolHandlerFunc, args map[string]any) *mcp.CallToolResult {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = args
+			result, err := handler(context.Background(), req)
+			require.NoError(t, err)
+			return result
+		}
+		tasks, err := taskStore.ListByProject(p.ID, true)
+		require.NoError(t, err)
+		taskID := float64(tasks[0].ID)
+
+		// Neither of the other writing tools may finish a task or create a finished one.
+		assert.True(t, call(addTaskHandler(taskStore, projectStore),
+			map[string]any{"projectKey": "p1", "name": "Finished", "status": "done"}).IsError)
+		assert.True(t, call(updateTaskHandler(taskStore),
+			map[string]any{"taskId": taskID, "status": "done"}).IsError)
+		after, err := taskStore.ListByProject(p.ID, true)
+		require.NoError(t, err)
+		assert.Equal(t, tasks, after)
+
+		assert.False(t, call(closeTaskHandler(taskStore),
+			map[string]any{"taskId": taskID, "status": "completed"}).IsError)
+		closed, err := taskStore.Get(tasks[0].ID)
+		require.NoError(t, err)
+		assert.Equal(t, types.TaskStatusCompleted, closed.Status)
+	})
+
 	t.Run("remove_task", func(t *testing.T) {
 		tasks, _ := taskStore.ListByProject(p.ID, true)
 		taskID := tasks[0].ID
@@ -100,6 +132,22 @@ func TestMCPHandlers(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Len(t, tasks, 0)
 	})
+}
+
+func TestMCPToolsThatAskTheUser(t *testing.T) {
+	s, err := createMCPServer(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+
+	var asking []string
+	for name, tool := range s.ListTools() {
+		data, err := json.Marshal(tool.Tool)
+		require.NoError(t, err)
+		// Claude Code reads the marker from the tool as listed.
+		if strings.Contains(string(data), `"_meta":{"anthropic/requiresUserInteraction":true}`) {
+			asking = append(asking, name)
+		}
+	}
+	assert.ElementsMatch(t, []string{"close_task", "remove_task"}, asking)
 }
 
 func TestInstallClaudeCode(t *testing.T) {
@@ -271,6 +319,7 @@ func TestMCPHandlersRejectMissingArguments(t *testing.T) {
 	}{
 		{"list_tasks", listTasksHandler(taskStore, projectStore), map[string]any{}, "projectKey"},
 		{"show_project", showProjectHandler(projectStore), map[string]any{}, "projectKey"},
+		{"close_task without status", closeTaskHandler(taskStore), map[string]any{"taskId": float64(1)}, "status"},
 		{"add_task without project", addTaskHandler(taskStore, projectStore), map[string]any{"name": "x"}, "projectKey"},
 		{"add_task without name", addTaskHandler(taskStore, projectStore), map[string]any{"projectKey": "p1"}, "name"},
 		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database)), map[string]any{}, "taskId"},

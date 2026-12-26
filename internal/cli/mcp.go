@@ -137,6 +137,12 @@ func registerMCPServer(cmd *cobra.Command, claudePath string, command []string, 
 	return nil
 }
 
+// askUser makes Claude Code ask the user on every call of a tool, whatever its
+// permission mode and allow rules. Other MCP clients may not.
+func askUser(t *mcp.Tool) {
+	t.Meta = mcp.NewMetaFromMap(map[string]any{"anthropic/requiresUserInteraction": true})
+}
+
 func startMCPServer(cmd *cobra.Command) error {
 	s, err := createMCPServer(getDBPath(cmd))
 	if err != nil {
@@ -198,7 +204,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithString("name", mcp.Required(), mcp.Description("The name of the task")),
 		mcp.WithString("description", mcp.Description("The description of the task (supports Markdown)")),
 		mcp.WithString("type", mcp.Description("The type of the task (feat, bug, docs, refactor, chore)")),
-		mcp.WithString("status", mcp.Description("The status of the task (notStarted, inProgress, review, blocked, completed, closed)")),
+		mcp.WithString("status", mcp.Description("The status of the task (notStarted, inProgress, review, blocked). Defaults to notStarted")),
 	), addTaskHandler(taskStore, projectStore))
 
 	s.AddTool(mcp.NewTool("update_task",
@@ -207,12 +213,21 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithString("name", mcp.Description("The new name of the task")),
 		mcp.WithString("description", mcp.Description("The new description of the task (supports Markdown)")),
 		mcp.WithString("type", mcp.Description("The new type of the task (feat, bug, docs, refactor, chore)")),
-		mcp.WithString("status", mcp.Description("The new status of the task (notStarted, inProgress, review, blocked, completed, closed)")),
+		mcp.WithString("status", mcp.Description("The new status of the task (notStarted, inProgress, review, blocked). To complete or close a task, use close_task")),
 	), updateTaskHandler(taskStore))
 
+	s.AddTool(mcp.NewTool("close_task",
+		mcp.WithDescription("Mark a task completed or closed. Only call this when the user asks you to. "+
+			"Finishing your own work is not that: set the status to review with update_task."),
+		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
+		mcp.WithString("status", mcp.Required(), mcp.Description("completed or closed")),
+		askUser,
+	), closeTaskHandler(taskStore))
+
 	s.AddTool(mcp.NewTool("remove_task",
-		mcp.WithDescription("Remove a task"),
+		mcp.WithDescription("Permanently delete a task and its findings. Only call this when the user asks you to."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task to remove")),
+		askUser,
 	), removeTaskHandler(taskStore))
 
 	addFindingTools(s, db.NewFindingStore(database), caller)
@@ -317,7 +332,7 @@ func addTaskHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) func
 		tTypeStr := request.GetString("type", "")
 		statusStr := request.GetString("status", "")
 
-		t, err := taskStore.Create(p.ID, name, desc, types.TaskType(tTypeStr), types.TaskStatus(statusStr))
+		t, err := taskStore.CreateByAgent(p.ID, name, desc, types.TaskType(tTypeStr), types.TaskStatus(statusStr))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -343,11 +358,31 @@ func updateTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallTo
 			}
 		}
 
-		if _, err := taskStore.Patch(tID, updates); err != nil {
+		if _, err := taskStore.PatchByAgent(tID, updates); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		return mcp.NewToolResultText(fmt.Sprintf("Task %d updated.", tID)), nil
+	}
+}
+
+func closeTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		taskID, err := request.RequireFloat("taskId")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		status, err := request.RequireString("status")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+
+		t, err := taskStore.CloseByAgent(types.TaskID(taskID), types.TaskStatus(status))
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+
+		return mcp.NewToolResultText(fmt.Sprintf("Task %d is now %s.", t.ID, t.Status)), nil
 	}
 }
 

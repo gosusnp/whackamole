@@ -115,6 +115,8 @@ whack config write-local-mds               # writes it into CLAUDE.local.md and 
 
 `whackAmole` exposes a standard MCP server (`whack mcp`, also available as `whack mcp serve`). Any MCP-compatible client can connect using `command: whack` and `args: ["mcp"]`.
 
+Claude Code asks you before an agent closes or removes a task, even in auto or bypass mode. Claude Code before 2.1.246 and other clients may not.
+
 **Claude Code**: run `whack mcp install-claude-code` (requires the `claude` CLI on your `PATH`). It does two things:
 
 - **Registers the server** for all your projects (`--scope user`). Pass `--database <path>` to pin it to a specific database; otherwise it resolves the database the normal way at launch time. A server already registered for all your projects is left unchanged. An earlier version registered one project only: running the command again adds the registration for all projects, and in that one project the old entry still takes precedence until you run `claude mcp remove whackamole -s local` there.
