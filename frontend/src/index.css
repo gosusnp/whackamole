@@ -95,9 +95,8 @@
   .heading-level-3 { @apply text-lg font-bold text-text-base; }
   .heading-no-margin { @apply mb-0; }
   
-  /* .text-small has no effect: .text-body follows it and sets the size. */
-  .text-small { @apply text-xs; }
   .text-body { @apply text-base leading-relaxed text-text-base; }
+  .text-small { @apply text-sm; }
   .text-muted { @apply text-text-muted; }
   .text-bold { @apply font-bold; }
   .text-mono { @apply font-mono; }
@@ -414,7 +413,7 @@
   .game-hud-left { @apply flex flex-col items-start; }
   .game-hud-center { @apply flex flex-col items-center; }
   .game-hud-right { @apply flex flex-col items-end; }
-  .game-stat { @apply font-mono font-bold; }
+  .game-stat { @apply font-mono text-2xl font-bold; }
   .game-stat-urgent { @apply text-red-500; }
   .game-board { @apply grid grid-cols-3 gap-3 rounded-xl border border-border-base bg-bg-muted p-4 shadow-inner; }
   .game-hole {
