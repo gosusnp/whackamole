@@ -6,7 +6,10 @@
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import { Tabs } from '../components/ui/Tabs';
 import { TaskList } from '../components/TaskList';
-import { Heading } from '../components/ui/Heading';
+import { Page } from '../components/ui/Page';
+import { Brand } from '../components/ui/Brand';
+import { Spacer } from '../components/ui/Spacer';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Text } from '../components/ui/Text';
 import { Row } from '../components/ui/Row';
 import { Button } from '../components/ui/Button';
@@ -16,7 +19,9 @@ import { ConfigDialog } from '../components/ConfigDialog';
 import { Dialog } from '../components/ui/Dialog';
 import { WhacAMole } from '../components/WhacAMole';
 import { Sun, Moon } from 'lucide-preact';
+import { useDeletion } from '../contexts/DeletionContext';
 import { useHistoryPolling } from '../hooks/useHistoryPolling';
+import type { TaskEvent } from '../types';
 
 interface Project {
   id: number;
@@ -33,12 +38,7 @@ export function ProjectDashboard() {
     localStorage.getItem('whack-last-project-id') || undefined,
   );
   const [notifications, setNotifications] = useState<Record<number, number>>({});
-  const [taskUpdateEvent, setTaskUpdateEvent] = useState<{
-    projectId: number;
-    taskId: number;
-    operation: string;
-    timestamp: number;
-  } | null>(null);
+  const [taskEvents, setTaskEvents] = useState<TaskEvent[]>();
   const [isGameOpen, setIsGameOpen] = useState(false);
 
   const fetchProjects = useCallback(
@@ -49,6 +49,7 @@ export function ProjectDashboard() {
         const data = await res.json();
         const projectList = (data || []) as Project[];
         setProjects(projectList);
+        setError(null);
 
         if (selectId) {
           setSelectedProjectId(selectId);
@@ -75,25 +76,24 @@ export function ProjectDashboard() {
     [selectedProjectId],
   );
 
-  const handleTaskEvent = useCallback(
-    (event: { projectId: number; taskId: number; operation: string; timestamp: number }) => {
-      setTaskUpdateEvent(event);
-    },
-    [],
-  );
-
   const handleProjectEvent = useCallback(() => {
     fetchProjects();
   }, [fetchProjects]);
 
-  const handleNotification = useCallback((pid: number) => {
-    setNotifications((prev) => ({
-      ...prev,
-      [pid]: (prev[pid] || 0) + 1,
-    }));
-  }, []);
+  const { isSentHere } = useDeletion();
+  const handleNotification = useCallback(
+    (pid: number, taskId: number, operation: string) => {
+      // Leaving a tab deletes its pending tasks: that is not news about it.
+      if (operation === 'delete' && isSentHere(taskId)) return;
+      setNotifications((prev) => ({
+        ...prev,
+        [pid]: (prev[pid] || 0) + 1,
+      }));
+    },
+    [isSentHere],
+  );
 
-  useHistoryPolling(selectedProjectId, handleTaskEvent, handleProjectEvent, handleNotification);
+  useHistoryPolling(selectedProjectId, setTaskEvents, handleProjectEvent, handleNotification);
 
   useEffect(() => {
     if (selectedProjectId) {
@@ -144,15 +144,16 @@ export function ProjectDashboard() {
 
   if (loading)
     return (
-      <div className="p-8">
+      <Page plain>
         <Text muted>Loading projects...</Text>
-      </div>
+      </Page>
     );
-  if (error)
+  // A failed refresh keeps the view: replacing it would send pending deletions.
+  if (error && projects.length === 0)
     return (
-      <div className="p-8">
+      <Page plain>
         <Text muted>{error}</Text>
-      </div>
+      </Page>
     );
 
   const handleProjectDeleted = () => {
@@ -163,13 +164,7 @@ export function ProjectDashboard() {
     id: String(project.id),
     label: project.name,
     notificationCount: notifications[project.id],
-    content: (
-      <TaskList
-        projectId={project.id}
-        projectName={project.name}
-        taskUpdateEvent={taskUpdateEvent}
-      />
-    ),
+    content: <TaskList projectId={project.id} projectName={project.name} taskEvents={taskEvents} />,
     extra: (
       <DeleteProjectDialog
         projectId={project.id}
@@ -184,27 +179,15 @@ export function ProjectDashboard() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl p-8">
-      <Row justify="between" items="center" className="mb-8">
-        <div
-          className="cursor-pointer select-none"
-          role="button"
-          aria-label="Play Whac-A-Mole"
+    <Page>
+      <Row justify="between" items="center" className="page-header">
+        <Brand
+          name="whackAmole"
+          logo="/favicon.png"
+          label="Play Whac-A-Mole"
           onClick={() => setIsGameOpen(true)}
-        >
-          <Row items="center" gap={4} fullWidth={false}>
-            <img
-              src="/favicon.png"
-              alt=""
-              className="h-8 w-8"
-              style={{ filter: 'var(--logo-filter)' }}
-            />
-            <Heading level={1} noMargin>
-              whackAmole
-            </Heading>
-          </Row>
-        </div>
-        <div className="flex-1" />
+        />
+        <Spacer />
         <Row items="center" gap={2} fullWidth={false}>
           <ConfigDialog />
           <Button variant="ghost" onClick={toggleTheme} aria-label="Toggle theme">
@@ -218,12 +201,9 @@ export function ProjectDashboard() {
       </Dialog>
 
       {projects.length === 0 ? (
-        <div className="border-border-base bg-bg-muted/30 flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-20">
-          <Text muted className="mb-4">
-            No projects found. Create your first project to get started.
-          </Text>
+        <EmptyState message="No projects found. Create your first project to get started.">
           <CreateProjectDialog onProjectCreated={handleProjectCreated} />
-        </div>
+        </EmptyState>
       ) : (
         <Tabs
           items={tabItems}
@@ -232,6 +212,6 @@ export function ProjectDashboard() {
           headerExtra={<CreateProjectDialog onProjectCreated={handleProjectCreated} />}
         />
       )}
-    </div>
+    </Page>
   );
 }

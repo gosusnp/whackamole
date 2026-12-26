@@ -95,9 +95,11 @@
   .heading-level-3 { @apply text-lg font-bold text-text-base; }
   .heading-no-margin { @apply mb-0; }
   
-  .text-base { @apply text-sm text-text-base leading-relaxed; }
-  .text-muted { @apply text-text-muted; }
+  /* .text-small has no effect: .text-body follows it and sets the size. */
   .text-small { @apply text-xs; }
+  .text-body { @apply text-base leading-relaxed text-text-base; }
+  .text-muted { @apply text-text-muted; }
+  .text-bold { @apply font-bold; }
   .text-mono { @apply font-mono; }
 
   /* Markdown Rendering */
@@ -186,7 +188,7 @@
     @apply absolute inset-0 z-30 flex flex-col items-center justify-center bg-bg-surface/80 backdrop-blur-[2px] animate-in fade-in duration-200;
   }
   .card-deletion-text {
-    @apply mb-4 font-bold text-type-bug uppercase tracking-widest text-xs;
+    @apply mb-4 font-bold text-type-bug uppercase tracking-widest;
   }
   .card-header { @apply relative z-20 mb-4 flex justify-between items-start gap-4; }
   .card-content { @apply relative z-20; }
@@ -323,6 +325,143 @@
   .badge-status-blocked { @apply text-status-blocked border-status-blocked/30 hover:bg-status-blocked/10; }
   .badge-status-completed { @apply text-status-completed border-status-completed/30 hover:bg-status-completed/10; }
   .badge-status-closed { @apply text-status-closed border-status-closed/30 hover:bg-status-closed/10; }
+
+  /* Everything below overrides classes above, so it stays last. */
+
+  /* Primitives */
+  .layout-justify-start { @apply justify-start; }
+  .layout-justify-center { @apply justify-center; }
+  .layout-justify-end { @apply justify-end; }
+  .layout-justify-between { @apply justify-between; }
+  .layout-items-start { @apply items-start; }
+  .layout-items-center { @apply items-center; }
+  .layout-items-end { @apply items-end; }
+  .layout-items-baseline { @apply items-baseline; }
+  .layout-gap-2 { @apply gap-2; }
+  .layout-gap-4 { @apply gap-4; }
+  .layout-gap-6 { @apply gap-6; }
+  .layout-gap-8 { @apply gap-8; }
+  .layout-full { @apply w-full; }
+  .layout-fill { @apply flex-1; }
+  .layout-grid { @apply grid grid-cols-1 gap-6 md:grid-cols-2; }
+  .layout-grid-3 { @apply lg:grid-cols-3; }
+
+  .dialog-overlay {
+    @apply fixed inset-0 z-50 bg-black/50 backdrop-blur-sm;
+    @apply data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0;
+  }
+  .dialog-content {
+    @apply fixed top-[50%] left-[50%] z-50 flex max-h-[90vh] w-full max-w-lg translate-x-[-50%] translate-y-[-50%] flex-col gap-4 rounded-lg border border-border-base bg-bg-surface p-6 shadow-lg duration-200;
+    @apply data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95;
+    @apply data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%];
+  }
+  .dialog-content-wide { @apply max-w-3xl; }
+  .dialog-header { @apply flex flex-col space-y-1.5 text-center sm:text-left; }
+  .dialog-title { @apply text-lg leading-none font-semibold tracking-tight; }
+  /* Scrolls under the title and the close button. The margin keeps focus rings whole. */
+  .dialog-body { @apply -m-1 min-h-0 overflow-y-auto p-1; }
+  .dialog-close {
+    @apply absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:pointer-events-none;
+  }
+  .dialog-close-icon { @apply h-4 w-4; }
+  .visually-hidden { @apply sr-only; }
+
+  .tabs-badge { @apply ml-2 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold shadow-sm; }
+  .tabs-add { @apply flex items-center justify-center; }
+
+  /* Text */
+  .text-size-sm { @apply text-sm; }
+  .text-size-lg { @apply text-lg; }
+  .text-size-xl { @apply text-xl; }
+  .text-danger { @apply text-type-bug; }
+  .text-error { @apply text-xs text-type-bug; }
+  .text-hint { @apply mt-1; }
+  .text-lead { @apply mb-2; }
+  .text-notice { @apply mt-2; }
+
+  /* Page */
+  .page { @apply mx-auto max-w-6xl p-8; }
+  .page-plain { @apply p-8; }
+  .page-header { @apply mb-8; }
+  .brand { @apply cursor-pointer select-none; }
+  .brand-logo { @apply h-8 w-8; filter: var(--logo-filter); }
+  .empty-state { @apply flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-border-base bg-bg-muted/30 p-20; }
+  .empty-state-message { @apply mb-4; }
+
+  /* Forms and actions */
+  .form-stack { @apply space-y-4; }
+  .dialog-section { @apply py-4; }
+  .btn-link { @apply underline; }
+  .btn-danger-text { @apply text-red-500 hover:text-red-600; }
+  .btn-danger-solid { @apply bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600; }
+  .btn-destructive-compact { @apply px-4 py-2 text-sm shadow-none; }
+  .btn-icon-leading { @apply mr-2; }
+
+  /* Task card */
+  .task-body { @apply flex flex-col gap-4; }
+  .task-title { @apply flex flex-1 flex-col gap-1; }
+  .task-actions { @apply flex flex-shrink-0 gap-2 pt-1; }
+  .deletion-bar { @apply absolute bottom-0 left-0 h-[2px] w-full origin-left transition-colors duration-200; }
+  .deletion-bar-top { @apply top-0 bottom-auto; }
+  .deletion-bar-thick { @apply h-[3px]; }
+  .deletion-bar-safe { background-color: var(--accent-blue); }
+  .deletion-bar-urgent { background-color: var(--type-bug); }
+
+  /* Whac-A-Mole */
+  .game { @apply relative z-20 flex flex-col items-center gap-6 p-2 pt-12; }
+  .game-hud { @apply w-full px-4 text-center; }
+  .game-hud-row { @apply mb-2; }
+  .game-hud-left { @apply flex flex-col items-start; }
+  .game-hud-center { @apply flex flex-col items-center; }
+  .game-hud-right { @apply flex flex-col items-end; }
+  .game-stat { @apply font-mono font-bold; }
+  .game-stat-urgent { @apply text-red-500; }
+  .game-board { @apply grid grid-cols-3 gap-3 rounded-xl border border-border-base bg-bg-muted p-4 shadow-inner; }
+  .game-hole {
+    @apply relative h-16 w-16 cursor-pointer overflow-hidden rounded-full border-4 border-border-base bg-amber-900 shadow-md transition-transform active:scale-95 sm:h-20 sm:w-20;
+  }
+  .game-mole { @apply absolute inset-0 flex items-center justify-center transition-transform duration-100 ease-in-out; }
+  .game-mole-up { @apply translate-y-0; }
+  .game-mole-down { @apply translate-y-full; }
+  .game-mole-face {
+    @apply pointer-events-none flex h-12 w-12 items-center justify-center rounded-full border-2 border-amber-900 bg-amber-100 shadow-sm sm:h-14 sm:w-14 dark:bg-amber-800;
+  }
+  .game-mole-icon { @apply text-amber-900 dark:text-amber-200; }
+  .game-hole-rim { @apply pointer-events-none absolute inset-x-0 bottom-0 h-1/4 bg-amber-900/50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.3)]; }
+  .game-screen { @apply flex w-full max-w-sm flex-col items-center gap-6; }
+  .game-screen-enter { @apply animate-in fade-in zoom-in duration-300; }
+  .game-heading { @apply text-center; }
+  .game-over-title { @apply mb-2 text-4xl; }
+  .game-results { @apply grid w-full grid-cols-2 gap-4; }
+  .game-result { @apply flex flex-col items-center rounded-lg border border-border-base bg-bg-muted p-4; }
+  .game-result-accuracy { @apply mb-1 text-blue-500; }
+  .game-result-reaction { @apply mb-1 text-yellow-500; }
+  .game-highscore { @apply flex w-full flex-col gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4; }
+  .game-highscore-title { @apply font-bold text-amber-700 dark:text-amber-400; }
+  .game-highscore-form { @apply flex gap-2; }
+  .game-name { @apply flex-1; }
+  .game-choices { @apply flex w-full flex-col gap-2; }
+  .game-action { @apply w-full; }
+  .game-logo {
+    @apply relative z-50 mx-auto mb-10 flex h-20 w-20 animate-bounce items-center justify-center rounded-full border-4 border-amber-900 bg-amber-100 shadow-lg dark:bg-amber-800;
+  }
+  .game-board-section { @apply w-full; }
+  .game-board-heading { @apply mb-3 px-1; }
+  .game-trophy { @apply text-amber-500; }
+  .leaderboard { @apply overflow-hidden rounded-lg border border-border-base bg-bg-muted; }
+  .leaderboard-scroll { @apply max-h-60 overflow-y-auto; }
+  .leaderboard-table { @apply w-full border-separate border-spacing-0 text-left text-sm; }
+  .leaderboard-head { @apply sticky top-0 z-10 bg-bg-surface; }
+  .leaderboard-heading { @apply border-b border-border-base px-4 py-2 font-semibold; }
+  .leaderboard-row { @apply transition-colors hover:bg-bg-surface/50; }
+  .leaderboard-cell { @apply border-b border-border-base px-4 py-2 last:border-0; }
+  .leaderboard-rank { @apply font-mono text-text-muted; }
+  .leaderboard-position { @apply flex flex-col; }
+  .leaderboard-date { @apply text-[10px] whitespace-nowrap opacity-70; }
+  .leaderboard-name { @apply font-medium; }
+  .leaderboard-number { @apply text-right; }
+  .leaderboard-score { @apply text-right text-lg font-bold; }
+  .leaderboard-empty { @apply p-8 text-center; }
 }
 
 :root {

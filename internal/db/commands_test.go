@@ -63,11 +63,11 @@ func (s *CommandStoreTestSuite) TestAddListRemove() {
 	s.Empty(commands[1].Roles, "every role is stored as none named")
 
 	_, err = s.store.Add(s.command("make ci"))
-	s.ErrorIs(err, ErrInvalidCommand)
+	s.ErrorIs(err, ErrConflict)
 	s.ErrorContains(err, "already has")
 
 	s.Require().NoError(s.store.Remove(s.project.ID, " make ci "))
-	s.ErrorIs(s.store.Remove(s.project.ID, "make ci"), ErrCommandNotFound)
+	s.ErrorIs(s.store.Remove(s.project.ID, "make ci"), ErrNotFound)
 }
 
 func (s *CommandStoreTestSuite) TestUpdate() {
@@ -83,18 +83,19 @@ func (s *CommandStoreTestSuite) TestUpdate() {
 	s.Equal(*updated, commands[0], "keeps its place")
 
 	_, err = s.store.Update("make check", s.command("make lint"))
+	s.ErrorIs(err, ErrConflict)
 	s.ErrorContains(err, "already has")
 	_, err = s.store.Update("make check", s.command("a && b"))
-	s.ErrorIs(err, ErrInvalidCommand)
+	s.ErrorIs(err, ErrInvalid)
 	_, err = s.store.Update("make nope", s.command("make nope"))
-	s.ErrorIs(err, ErrCommandNotFound)
+	s.ErrorIs(err, ErrNotFound)
 }
 
 func (s *CommandStoreTestSuite) TestWhackCommands() {
 	_, err := s.store.Add(s.command("whackier test"))
 	s.Require().NoError(err)
 	_, err = s.store.Update("whackier test", s.command("whack ui"))
-	s.ErrorIs(err, ErrInvalidCommand)
+	s.ErrorIs(err, ErrInvalid)
 
 	_, err = s.db.Exec("INSERT INTO project_commands (project_id, command, description) VALUES (?, 'whack ui', 'x')", s.project.ID)
 	s.Require().NoError(err)
@@ -115,18 +116,18 @@ func (s *CommandStoreTestSuite) TestAddRejects() {
 		"whack", "  whack task list myapp ",
 	} {
 		_, err := s.store.Add(s.command(line))
-		s.ErrorIs(err, ErrInvalidCommand, "%q", line)
+		s.ErrorIs(err, ErrInvalid, "%q", line)
 	}
 
 	for _, description := range []string{"", " ", "two\nlines", "bell\a", strings.Repeat("a", maxDescriptionLength+1)} {
 		c := s.command("make ci")
 		c.Description = description
 		_, err := s.store.Add(c)
-		s.ErrorIs(err, ErrInvalidCommand, "%q", description)
+		s.ErrorIs(err, ErrInvalid, "%q", description)
 	}
 
 	_, err := s.store.Add(s.command("make ci", "boss"))
-	s.ErrorIs(err, ErrInvalidCommand)
+	s.ErrorIs(err, ErrInvalid)
 }
 
 func (s *CommandStoreTestSuite) TestListForTask() {

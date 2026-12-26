@@ -13,21 +13,20 @@ import { TaskItem } from './TaskItem';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { CleanupTasksDialog } from './CleanupTasksDialog';
 import { AgentCommandsDialog } from './AgentCommandsDialog';
-import type { Task } from '../types';
+import { useDeletion } from '../contexts/DeletionContext';
+import type { Task, TaskEvent } from '../types';
 
 interface TaskListProps {
   projectId: number;
   projectName?: string;
-  taskUpdateEvent?: {
-    projectId: number;
-    taskId: number;
-    operation: string;
-    timestamp: number;
-  } | null;
+  /** The task changes of one poll, oldest first. */
+  taskEvents?: TaskEvent[];
 }
 
-export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListProps) {
-  const [tasks, setTasks] = useState<Task[]>([]);
+export function TaskList({ projectId, projectName, taskEvents }: TaskListProps) {
+  const [fetchedTasks, setTasks] = useState<Task[]>([]);
+  const { deletedIds, commitProject } = useDeletion();
+  const tasks = fetchedTasks.filter((t) => !deletedIds.has(t.id));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<number>>(new Set());
@@ -67,9 +66,20 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
   }, [projectId]);
 
   useEffect(() => {
-    if (taskUpdateEvent && taskUpdateEvent.projectId === projectId) {
-      if (taskUpdateEvent.operation === 'update') {
-        fetch(`/api/tasks/${taskUpdateEvent.taskId}`)
+    // One change per task: the last, except that a task not listed yet stays new when updated.
+    const changes = new Map<number, string>();
+    for (const event of taskEvents ?? []) {
+      if (event.projectId !== projectId) continue;
+      const isNew =
+        changes.get(event.taskId) === 'create' &&
+        !tasksRef.current.some((t) => t.id === event.taskId);
+      if (event.operation === 'update' && isNew) continue;
+      changes.set(event.taskId, event.operation);
+    }
+
+    for (const [taskId, operation] of changes) {
+      if (operation === 'update') {
+        fetch(`/api/tasks/${taskId}`)
           .then((res) => (res.ok ? res.json() : null))
           .then((updatedTask) => {
             if (updatedTask) {
@@ -81,28 +91,23 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
             }
           })
           .catch((err) => console.error('Error fetching updated task:', err));
-      } else if (taskUpdateEvent.operation === 'create') {
-        if (!tasksRef.current.some((t) => t.id === taskUpdateEvent.taskId)) {
-          setPendingTaskIds((prev) => {
-            const next = new Set(prev);
-            next.add(taskUpdateEvent.taskId);
-            return next;
-          });
+      } else if (operation === 'create') {
+        if (!tasksRef.current.some((t) => t.id === taskId)) {
+          setPendingTaskIds((prev) => new Set(prev).add(taskId));
         }
-      } else if (taskUpdateEvent.operation === 'delete') {
-        setTasks((prev) => prev.filter((t) => t.id !== taskUpdateEvent.taskId));
+      } else if (operation === 'delete') {
+        setTasks((prev) => prev.filter((t) => t.id !== taskId));
       }
     }
-  }, [taskUpdateEvent, projectId]);
+  }, [taskEvents, projectId]);
+
+  // Leaving the project's tab confirms its pending deletions.
+  useEffect(() => () => commitProject(projectId), [projectId, commitProject]);
 
   const handleUpdate = useCallback((taskId: number, updates: Partial<Task>) => {
     setTasks((prevTasks) =>
       prevTasks.map((task) => (task.id === taskId ? { ...task, ...updates } : task)),
     );
-  }, []);
-
-  const handleDelete = useCallback((taskId: number) => {
-    setTasks((prevTasks) => prevTasks.filter((task) => task.id !== taskId));
   }, []);
 
   const handleTaskCreated = () => {
@@ -126,7 +131,7 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
             Tasks ({tasks.length})
           </Heading>
           {pendingTaskIds.size > 0 && (
-            <Button variant="ghost" onClick={() => fetchTasks()} className="text-primary underline">
+            <Button variant="ghost" onClick={() => fetchTasks()} className="btn-link">
               {pendingTaskIds.size} new task{pendingTaskIds.size > 1 ? 's' : ''} available. Refresh?
             </Button>
           )}
@@ -146,7 +151,7 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
         <Columns vertical gap={4}>
           {tasks.map((task) => (
             <Column key={task.id}>
-              <TaskItem task={task} onUpdate={handleUpdate} onDelete={handleDelete} />
+              <TaskItem task={task} onUpdate={handleUpdate} />
             </Column>
           ))}
         </Columns>

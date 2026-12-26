@@ -25,7 +25,7 @@ func NewTaskStore(db *sql.DB, history *HistoryStore) *TaskStore {
 func (s *TaskStore) Create(projectID types.ProjectID, name, description string, taskType types.TaskType, status types.TaskStatus) (*types.Task, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("task name cannot be empty")
+		return nil, invalidf("task name cannot be empty")
 	}
 
 	if taskType == "" {
@@ -33,7 +33,7 @@ func (s *TaskStore) Create(projectID types.ProjectID, name, description string, 
 	} else {
 		t, err := types.ParseTaskType(string(taskType))
 		if err != nil {
-			return nil, err
+			return nil, invalid(err)
 		}
 		taskType = t
 	}
@@ -43,7 +43,7 @@ func (s *TaskStore) Create(projectID types.ProjectID, name, description string, 
 	} else {
 		st, err := types.ParseTaskStatus(string(status))
 		if err != nil {
-			return nil, err
+			return nil, invalid(err)
 		}
 		status = st
 	}
@@ -57,7 +57,7 @@ func (s *TaskStore) Create(projectID types.ProjectID, name, description string, 
 	res, err := tx.Exec("INSERT INTO tasks (project_id, name, description, type, status) VALUES (?, ?, ?, ?, ?)",
 		projectID, name, description, taskType, status)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create task: %w", err)
+		return nil, constraintError(fmt.Errorf("failed to create task: %w", err))
 	}
 
 	id, err := res.LastInsertId()
@@ -82,7 +82,7 @@ func (s *TaskStore) Get(id types.TaskID) (*types.Task, error) {
 		Scan(&t.ID, &t.ProjectID, &t.Name, &t.Description, &t.Type, &t.Status, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("task not found: %d", id)
+			return nil, notFoundf("task not found: %d", id)
 		}
 		return nil, fmt.Errorf("failed to get task: %w", err)
 	}
@@ -125,18 +125,18 @@ func (s *TaskStore) ListByProject(projectID types.ProjectID, includeAll bool) ([
 func (s *TaskStore) Update(id types.TaskID, name, description string, taskType types.TaskType, status types.TaskStatus) (*types.Task, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("task name cannot be empty")
+		return nil, invalidf("task name cannot be empty")
 	}
 
 	var err error
 	taskType, err = types.ParseTaskType(string(taskType))
 	if err != nil {
-		return nil, err
+		return nil, invalid(err)
 	}
 
 	status, err = types.ParseTaskStatus(string(status))
 	if err != nil {
-		return nil, err
+		return nil, invalid(err)
 	}
 
 	tx, err := s.db.Begin()
@@ -147,6 +147,9 @@ func (s *TaskStore) Update(id types.TaskID, name, description string, taskType t
 
 	var projectID int64
 	err = tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", id).Scan(&projectID)
+	if err == sql.ErrNoRows {
+		return nil, notFoundf("task not found: %d", id)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project id: %w", err)
 	}
@@ -183,18 +186,18 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 		case "name":
 			name, ok := v.(string)
 			if !ok {
-				return nil, fmt.Errorf("invalid name type")
+				return nil, invalidf("invalid name type")
 			}
 			name = strings.TrimSpace(name)
 			if name == "" {
-				return nil, fmt.Errorf("task name cannot be empty")
+				return nil, invalidf("task name cannot be empty")
 			}
 			setClauses = append(setClauses, "name = ?")
 			args = append(args, name)
 		case "description":
 			description, ok := v.(string)
 			if !ok {
-				return nil, fmt.Errorf("invalid description type")
+				return nil, invalidf("invalid description type")
 			}
 			setClauses = append(setClauses, "description = ?")
 			args = append(args, description)
@@ -207,10 +210,10 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 			} else if tVal, ok := v.(types.TaskType); ok {
 				taskType, err = types.ParseTaskType(string(tVal))
 			} else {
-				return nil, fmt.Errorf("invalid type type")
+				return nil, invalidf("invalid type type")
 			}
 			if err != nil {
-				return nil, err
+				return nil, invalid(err)
 			}
 			setClauses = append(setClauses, "type = ?")
 			args = append(args, taskType)
@@ -223,15 +226,15 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 			} else if stVal, ok := v.(types.TaskStatus); ok {
 				status, err = types.ParseTaskStatus(string(stVal))
 			} else {
-				return nil, fmt.Errorf("invalid status type")
+				return nil, invalidf("invalid status type")
 			}
 			if err != nil {
-				return nil, err
+				return nil, invalid(err)
 			}
 			setClauses = append(setClauses, "status = ?")
 			args = append(args, status)
 		default:
-			return nil, fmt.Errorf("unknown field: %s", k)
+			return nil, invalidf("unknown field: %s", k)
 		}
 	}
 
@@ -244,7 +247,7 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 	var projectID int64
 	err = tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", id).Scan(&projectID)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("task not found: %d", id)
+		return nil, notFoundf("task not found: %d", id)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project id: %w", err)
@@ -293,7 +296,7 @@ func (s *TaskStore) Delete(id types.TaskID) error {
 		return fmt.Errorf("failed to count findings: %w", err)
 	}
 	if unclosed > 0 {
-		return fmt.Errorf("cannot delete task %d: %d finding(s) not closed", id, unclosed)
+		return conflictf("cannot delete task %d: %d finding(s) not closed", id, unclosed)
 	}
 
 	_, err = tx.Exec("DELETE FROM tasks WHERE id = ?", id)

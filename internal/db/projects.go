@@ -24,7 +24,7 @@ func NewProjectStore(db *sql.DB, history *HistoryStore) *ProjectStore {
 func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("project name cannot be empty")
+		return nil, invalidf("project name cannot be empty")
 	}
 
 	key = types.ProjectKey(strings.TrimSpace(string(key)))
@@ -33,7 +33,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 	}
 
 	if err := key.Validate(); err != nil {
-		return nil, err
+		return nil, invalid(err)
 	}
 
 	tx, err := s.db.Begin()
@@ -44,7 +44,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 
 	res, err := tx.Exec("INSERT INTO projects (name, key) VALUES (?, ?)", name, key)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create project: %w", err)
+		return nil, constraintError(fmt.Errorf("failed to create project: %w", err))
 	}
 
 	id, err := res.LastInsertId()
@@ -69,7 +69,7 @@ func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("project not found with ID: %d", id)
+			return nil, notFoundf("project not found with ID: %d", id)
 		}
 		return nil, fmt.Errorf("failed to get project: %w", err)
 	}
@@ -82,7 +82,7 @@ func (s *ProjectStore) GetByKey(key types.ProjectKey) (*types.Project, error) {
 		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("project not found with key: %s", key)
+			return nil, notFoundf("project not found with key: %s", key)
 		}
 		return nil, fmt.Errorf("failed to get project by key: %w", err)
 	}
@@ -115,12 +115,12 @@ func (s *ProjectStore) List() ([]types.Project, error) {
 func (s *ProjectStore) Update(id types.ProjectID, name string, key types.ProjectKey) (*types.Project, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("project name cannot be empty")
+		return nil, invalidf("project name cannot be empty")
 	}
 
 	key = types.ProjectKey(strings.TrimSpace(string(key)))
 	if err := key.Validate(); err != nil {
-		return nil, err
+		return nil, invalid(err)
 	}
 
 	tx, err := s.db.Begin()
@@ -131,7 +131,7 @@ func (s *ProjectStore) Update(id types.ProjectID, name string, key types.Project
 
 	_, err = tx.Exec("UPDATE projects SET name = ?, key = ? WHERE id = ?", name, key, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to update project: %w", err)
+		return nil, constraintError(fmt.Errorf("failed to update project: %w", err))
 	}
 
 	if err := s.history.AddUpdateTx(tx, "project", int64(id), int64(id), "update"); err != nil {

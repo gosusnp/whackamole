@@ -177,53 +177,45 @@ export function WhacAMole({ onGameOver }: WhacAMoleProps) {
   const avgReaction = hits > 0 ? Math.round(totalReactionTime / hits) : 0;
 
   return (
-    <div className="relative z-20 flex flex-col items-center gap-6 p-2 pt-12">
+    <div className="game">
       {gameState === 'playing' ? (
         <>
-          <div className="w-full px-4 text-center">
-            <Row justify="between" className="mb-2 w-full">
-              <div className="flex flex-col items-start">
-                <Text muted className="text-sm">
+          <div className="game-hud">
+            <Row justify="between" className="game-hud-row">
+              <div className="game-hud-left">
+                <Text muted className="text-size-sm">
                   Score
                 </Text>
-                <Text className="font-mono text-2xl font-bold">{score}</Text>
+                <Text className="game-stat">{score}</Text>
               </div>
-              <div className="flex flex-col items-center">
-                <Text muted className="text-sm">
+              <div className="game-hud-center">
+                <Text muted className="text-size-sm">
                   Time
                 </Text>
-                <Text
-                  className={`font-mono text-2xl font-bold ${timeLeft < 10 ? 'text-red-500' : ''}`}
-                >
+                <Text className={`game-stat ${timeLeft < 10 ? 'game-stat-urgent' : ''}`}>
                   {timeLeft}s
                 </Text>
               </div>
-              <div className="flex flex-col items-end">
-                <Text muted className="text-sm">
+              <div className="game-hud-right">
+                <Text muted className="text-size-sm">
                   Accuracy
                 </Text>
-                <Text className="font-mono text-2xl font-bold">{accuracy}%</Text>
+                <Text className="game-stat">{accuracy}%</Text>
               </div>
             </Row>
           </div>
 
-          <div className="bg-bg-muted border-border-base grid grid-cols-3 gap-3 rounded-xl border p-4 shadow-inner">
+          <div className="game-board">
             {Array.from({ length: 9 }).map((_, i) => (
-              <div
-                key={i}
-                className="border-border-base relative h-16 w-16 cursor-pointer overflow-hidden rounded-full border-4 bg-amber-900 shadow-md transition-transform active:scale-95 sm:h-20 sm:w-20"
-                onClick={() => whackMole(i)}
-              >
+              <div key={i} className="game-hole" onClick={() => whackMole(i)}>
                 <div
-                  className={`absolute inset-0 flex items-center justify-center transition-transform duration-100 ease-in-out ${
-                    activeMole === i ? 'translate-y-0' : 'translate-y-full'
-                  }`}
+                  className={`game-mole ${activeMole === i ? 'game-mole-up' : 'game-mole-down'}`}
                 >
-                  <div className="pointer-events-none flex h-12 w-12 items-center justify-center rounded-full border-2 border-amber-900 bg-amber-100 shadow-sm sm:h-14 sm:w-14 dark:bg-amber-800">
-                    <Bug size={28} className="text-amber-900 dark:text-amber-200" />
+                  <div className="game-mole-face">
+                    <Bug size={28} className="game-mole-icon" />
                   </div>
                 </div>
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/4 bg-amber-900/50 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.3)]" />
+                <div className="game-hole-rim" />
               </div>
             ))}
           </div>
@@ -232,47 +224,45 @@ export function WhacAMole({ onGameOver }: WhacAMoleProps) {
           </Button>
         </>
       ) : gameState === 'gameOver' ? (
-        <div className="animate-in fade-in zoom-in flex w-full max-w-sm flex-col items-center gap-6 duration-300">
-          <div className="text-center">
-            <Heading level={1} className="mb-2 text-4xl">
+        <div className="game-screen game-screen-enter">
+          <div className="game-heading">
+            <Heading level={1} className="game-over-title">
               Game Over!
             </Heading>
-            <Text muted className="text-lg">
+            <Text muted className="text-size-lg">
               You squashed {score} bugs!
             </Text>
           </div>
 
-          <div className="grid w-full grid-cols-2 gap-4">
-            <div className="bg-bg-muted border-border-base flex flex-col items-center rounded-lg border p-4">
-              <Target className="mb-1 text-blue-500" size={20} />
-              <Text muted className="text-sm">
+          <div className="game-results">
+            <div className="game-result">
+              <Target className="game-result-accuracy" size={20} />
+              <Text muted className="text-size-sm">
                 Accuracy
               </Text>
-              <Text className="text-xl font-bold">{accuracy}%</Text>
+              <Text className="text-size-xl text-bold">{accuracy}%</Text>
             </div>
-            <div className="bg-bg-muted border-border-base flex flex-col items-center rounded-lg border p-4">
-              <Zap className="mb-1 text-yellow-500" size={20} />
-              <Text muted className="text-sm">
+            <div className="game-result">
+              <Zap className="game-result-reaction" size={20} />
+              <Text muted className="text-size-sm">
                 Reaction
               </Text>
-              <Text className="text-xl font-bold">{avgReaction}ms</Text>
+              <Text className="text-size-xl text-bold">{avgReaction}ms</Text>
             </div>
           </div>
 
           {isHighScore ? (
-            <div className="flex w-full flex-col gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+            <div className="game-highscore">
               <Row items="center" gap={2}>
-                <Trophy className="text-amber-500" size={20} />
-                <Text className="font-bold text-amber-700 dark:text-amber-400">
-                  New High Score!
-                </Text>
+                <Trophy className="game-trophy" size={20} />
+                <Text className="game-highscore-title">New High Score!</Text>
               </Row>
-              <div className="flex gap-2">
+              <div className="game-highscore-form">
                 <Input
                   placeholder="Enter your name"
                   value={playerName}
                   onValueChange={setPlayerName}
-                  className="flex-1"
+                  className="game-name"
                 />
                 <Button onClick={saveScore} disabled={hasSaved}>
                   Save
@@ -280,68 +270,60 @@ export function WhacAMole({ onGameOver }: WhacAMoleProps) {
               </div>
             </div>
           ) : (
-            <div className="flex w-full flex-col gap-2">
-              <Button onClick={startGame} className="w-full">
+            <div className="game-choices">
+              <Button onClick={startGame} className="game-action">
                 Play Again
               </Button>
-              <Button variant="ghost" onClick={() => setGameState('idle')} className="w-full">
+              <Button variant="ghost" onClick={() => setGameState('idle')} className="game-action">
                 Leaderboard
               </Button>
             </div>
           )}
         </div>
       ) : (
-        <div className="flex w-full max-w-sm flex-col items-center gap-6">
-          <div className="text-center">
-            <div className="relative z-50 mx-auto mb-10 flex h-20 w-20 animate-bounce items-center justify-center rounded-full border-4 border-amber-900 bg-amber-100 shadow-lg dark:bg-amber-800">
-              <Bug size={40} className="text-amber-900 dark:text-amber-200" />
+        <div className="game-screen">
+          <div className="game-heading">
+            <div className="game-logo">
+              <Bug size={40} className="game-mole-icon" />
             </div>
             <Heading level={2}>Whac-A-Mole</Heading>
             <Text muted>Squash as many bugs as you can in 30 seconds!</Text>
           </div>
 
-          <div className="w-full">
-            <Row items="center" gap={2} className="mb-3 px-1">
-              <Trophy size={18} className="text-amber-500" />
+          <div className="game-board-section">
+            <Row items="center" gap={2} className="game-board-heading">
+              <Trophy size={18} className="game-trophy" />
               <Heading level={3} noMargin>
                 Top 10 Leaderboard
               </Heading>
             </Row>
-            <div className="bg-bg-muted border-border-base overflow-hidden rounded-lg border">
-              <div className="max-h-60 overflow-y-auto">
-                <table className="w-full border-separate border-spacing-0 text-left text-sm">
-                  <thead className="bg-bg-surface sticky top-0 z-10">
+            <div className="leaderboard">
+              <div className="leaderboard-scroll">
+                <table className="leaderboard-table">
+                  <thead className="leaderboard-head">
                     <tr>
-                      <th className="border-border-base border-b px-4 py-2 font-semibold">Rank</th>
-                      <th className="border-border-base border-b px-4 py-2 font-semibold">Name</th>
-                      <th className="border-border-base border-b px-4 py-2 text-right font-semibold">
-                        Score
-                      </th>
+                      <th className="leaderboard-heading">Rank</th>
+                      <th className="leaderboard-heading">Name</th>
+                      <th className="leaderboard-heading leaderboard-number">Score</th>
                     </tr>
                   </thead>
                   <tbody>
                     {leaderboard.length > 0 ? (
                       leaderboard.map((entry, i) => (
-                        <tr key={i} className="hover:bg-bg-surface/50 transition-colors">
-                          <td className="text-muted border-border-base border-b px-4 py-2 font-mono last:border-0">
-                            <div className="flex flex-col">
+                        <tr key={i} className="leaderboard-row">
+                          <td className="leaderboard-cell leaderboard-rank">
+                            <div className="leaderboard-position">
                               <span>#{i + 1}</span>
-                              <span className="text-[10px] whitespace-nowrap opacity-70">
-                                {entry.date}
-                              </span>
+                              <span className="leaderboard-date">{entry.date}</span>
                             </div>
                           </td>
-                          <td className="border-border-base border-b px-4 py-2 font-medium last:border-0">
-                            {entry.name}
-                          </td>
-                          <td className="border-border-base border-b px-4 py-2 text-right text-lg font-bold last:border-0">
-                            {entry.score}
-                          </td>
+                          <td className="leaderboard-cell leaderboard-name">{entry.name}</td>
+                          <td className="leaderboard-cell leaderboard-score">{entry.score}</td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={3} className="p-8 text-center">
+                        <td colSpan={3} className="leaderboard-empty">
                           <Text muted>No high scores yet. Be the first!</Text>
                         </td>
                       </tr>
@@ -352,7 +334,7 @@ export function WhacAMole({ onGameOver }: WhacAMoleProps) {
             </div>
           </div>
 
-          <Button onClick={startGame} className="w-full">
+          <Button onClick={startGame} className="game-action">
             Start Game
           </Button>
         </div>

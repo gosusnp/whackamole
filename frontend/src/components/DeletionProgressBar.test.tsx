@@ -5,92 +5,48 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, cleanup } from '@testing-library/preact';
-import { DeletionProgressBar, DELETION_DURATION } from './DeletionProgressBar';
-import { DeletionProvider, useDeletion } from '../contexts/DeletionContext';
+import { DeletionProgressBar } from './DeletionProgressBar';
+import { DeletionProvider, useDeletion, DELETION_DURATION } from '../contexts/DeletionContext';
 
-const TestWrapper = ({
-  taskId,
-  startTime,
-  onComplete,
-}: {
-  taskId: number;
-  startTime: number;
-  onComplete: () => void;
-}) => {
-  const { startDeletion, cancelDeletion } = useDeletion();
+const TestWrapper = ({ startTime }: { startTime: number }) => {
+  const { startDeletion } = useDeletion();
 
   return (
     <div>
-      <button data-testid="start" onClick={() => startDeletion(taskId)}>
+      <button data-testid="start" onClick={() => startDeletion(1, 1)}>
         Start
       </button>
-      <button data-testid="cancel" onClick={() => cancelDeletion(taskId)}>
-        Cancel
-      </button>
-      <DeletionProgressBar taskId={taskId} startTime={startTime} onComplete={onComplete} />
+      <DeletionProgressBar taskId={1} startTime={startTime} />
     </div>
   );
 };
 
 describe('DeletionProgressBar', () => {
   beforeEach(() => {
-    cleanup();
     vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
   });
 
   afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
-  it('calls onComplete after DELETION_DURATION', async () => {
-    const onComplete = vi.fn();
-    const startTime = Date.now();
-    const { getByTestId } = render(
+  it('shrinks as the time to undo runs out', async () => {
+    const { getByTestId, getByRole } = render(
       <DeletionProvider>
-        <TestWrapper taskId={1} startTime={startTime} onComplete={onComplete} />
-      </DeletionProvider>,
-    );
-
-    // Context needs to know about the deletion for the progress bar to run
-    await act(async () => {
-      getByTestId('start').click();
-    });
-
-    await act(async () => {
-      vi.advanceTimersByTime(DELETION_DURATION);
-    });
-
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it('stops calling onComplete if cancelled', async () => {
-    const onComplete = vi.fn();
-    const startTime = Date.now();
-    const { getByTestId } = render(
-      <DeletionProvider>
-        <TestWrapper taskId={1} startTime={startTime} onComplete={onComplete} />
+        <TestWrapper startTime={Date.now()} />
       </DeletionProvider>,
     );
 
     await act(async () => {
       getByTestId('start').click();
     });
-
-    // Advance halfway
     await act(async () => {
-      vi.advanceTimersByTime(5000);
+      vi.advanceTimersByTime(DELETION_DURATION / 2);
     });
 
-    // Cancel
-    await act(async () => {
-      getByTestId('cancel').click();
-    });
-
-    // Advance the rest of the time
-    await act(async () => {
-      vi.advanceTimersByTime(6000);
-    });
-
-    expect(onComplete).not.toHaveBeenCalled();
+    expect(Number(getByRole('progressbar').getAttribute('aria-valuenow'))).toBeCloseTo(50, -1);
   });
 });

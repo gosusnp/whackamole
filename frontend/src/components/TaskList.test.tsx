@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/preact';
 import { TaskList } from './TaskList';
 import { DeletionProvider } from '../contexts/DeletionContext';
+import type { TaskEvent } from '../types';
 import type { Task } from '../types';
 
 // Use standard mocks for unit tests
@@ -52,14 +53,7 @@ const mockTasks: Task[] = [
   },
 ];
 
-interface TaskUpdateEvent {
-  projectId: number;
-  taskId: number;
-  operation: string;
-  timestamp: number;
-}
-
-const renderTaskList = (props: { projectId: number; taskUpdateEvent?: TaskUpdateEvent | null }) => {
+const renderTaskList = (props: { projectId: number; taskEvents?: TaskEvent[] }) => {
   return render(
     <DeletionProvider>
       <TaskList {...props} />
@@ -134,7 +128,7 @@ describe('TaskList', () => {
       json: () => Promise.resolve([]),
     });
 
-    render(<TaskList projectId={42} />);
+    renderTaskList({ projectId: 42 });
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
@@ -252,7 +246,7 @@ describe('TaskList', () => {
         json: () => Promise.resolve(mockTasks),
       });
 
-      const { rerender } = renderTaskList({ projectId: 1, taskUpdateEvent: null });
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
       await waitFor(() => screen.getByText('Tasks (2)'));
 
       // Simulate a create event for project 1
@@ -260,12 +254,11 @@ describe('TaskList', () => {
         projectId: 1,
         taskId: 99,
         operation: 'create',
-        timestamp: Date.now(),
       };
 
       rerender(
         <DeletionProvider>
-          <TaskList projectId={1} taskUpdateEvent={createEvent} />
+          <TaskList projectId={1} taskEvents={[createEvent]} />
         </DeletionProvider>,
       );
 
@@ -274,7 +267,7 @@ describe('TaskList', () => {
       // Simulate same event again - should still show "1 new task" (deduplication)
       rerender(
         <DeletionProvider>
-          <TaskList projectId={1} taskUpdateEvent={{ ...createEvent, timestamp: Date.now() + 1 }} />
+          <TaskList projectId={1} taskEvents={[{ ...createEvent }]} />
         </DeletionProvider>,
       );
       expect(screen.getByText(/1 new task available. Refresh\?/i)).toBeInTheDocument();
@@ -301,7 +294,7 @@ describe('TaskList', () => {
         json: () => Promise.resolve(mockTasks),
       });
 
-      const { rerender } = renderTaskList({ projectId: 1, taskUpdateEvent: null });
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
       await waitFor(() => screen.getByText('Tasks (2)'));
 
       // 1. Simulate user creating a task
@@ -331,12 +324,11 @@ describe('TaskList', () => {
         projectId: 1,
         taskId: 3, // Same ID as the one we just created
         operation: 'create',
-        timestamp: Date.now(),
       };
 
       rerender(
         <DeletionProvider>
-          <TaskList projectId={1} taskUpdateEvent={createEvent} />
+          <TaskList projectId={1} taskEvents={[createEvent]} />
         </DeletionProvider>,
       );
 
@@ -350,7 +342,7 @@ describe('TaskList', () => {
         json: () => Promise.resolve(mockTasks),
       });
 
-      const { rerender } = renderTaskList({ projectId: 1, taskUpdateEvent: null });
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
       await waitFor(() => screen.getByText('First task'));
 
       const updatedTask = { ...mockTasks[0], name: 'Updated First Task' };
@@ -367,12 +359,11 @@ describe('TaskList', () => {
         projectId: 1,
         taskId: 1,
         operation: 'update',
-        timestamp: Date.now(),
       };
 
       rerender(
         <DeletionProvider>
-          <TaskList projectId={1} taskUpdateEvent={updateEvent} />
+          <TaskList projectId={1} taskEvents={[updateEvent]} />
         </DeletionProvider>,
       );
 
@@ -381,5 +372,81 @@ describe('TaskList', () => {
         expect(screen.queryByText('First task')).toBeNull();
       });
     });
+
+    it('applies every change of one poll, not only the last', async () => {
+      mockFetch.mockImplementation((url: string) =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve(
+              url === '/api/tasks/1' ? { ...mockTasks[0], name: 'Renamed' } : mockTasks,
+            ),
+        }),
+      );
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
+      await waitFor(() => screen.getByText('First task'));
+
+      rerender(
+        <DeletionProvider>
+          <TaskList
+            projectId={1}
+            taskEvents={[
+              { projectId: 1, taskId: 1, operation: 'update' },
+              { projectId: 1, taskId: 99, operation: 'create' },
+              { projectId: 1, taskId: 99, operation: 'update' },
+              { projectId: 1, taskId: 2, operation: 'delete' },
+            ]}
+          />
+        </DeletionProvider>,
+      );
+
+      await waitFor(() => expect(screen.getByText('Renamed')).toBeInTheDocument());
+      expect(screen.getByText(/1 new task available/i)).toBeInTheDocument();
+      expect(screen.queryByText('Second task')).toBeNull();
+    });
+
+    it('updates a listed task whose creation arrives in the same poll', async () => {
+      mockFetch.mockImplementation((url: string) =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve(
+              url === '/api/tasks/1' ? { ...mockTasks[0], name: 'Renamed' } : mockTasks,
+            ),
+        }),
+      );
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
+      await waitFor(() => screen.getByText('First task'));
+
+      rerender(
+        <DeletionProvider>
+          <TaskList
+            projectId={1}
+            taskEvents={[
+              { projectId: 1, taskId: 1, operation: 'create' },
+              { projectId: 1, taskId: 1, operation: 'update' },
+            ]}
+          />
+        </DeletionProvider>,
+      );
+
+      await waitFor(() => expect(screen.getByText('Renamed')).toBeInTheDocument());
+    });
+  });
+
+  it('deletes pending tasks at once when the list is left', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(mockTasks) });
+    const { rerender } = renderTaskList({ projectId: 1 });
+    await waitFor(() => screen.getByText('First task'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete task' })[0]);
+
+    rerender(<DeletionProvider>{null}</DeletionProvider>);
+
+    await waitFor(() =>
+      expect(mockFetch).toHaveBeenCalledWith('/api/tasks/1', {
+        method: 'DELETE',
+        keepalive: true,
+      }),
+    );
   });
 });

@@ -51,7 +51,7 @@ func (s *HistoryStoreTestSuite) addUpdate(objectType string, objectID, projectID
 func (s *HistoryStoreTestSuite) TestAddUpdateTx() {
 	s.addUpdate("project", 1, 1, "created")
 
-	updates, err := s.historyStore.GetUpdates(time.Now().Add(-1 * time.Minute))
+	updates, err := s.historyStore.GetUpdates(0)
 	s.Require().NoError(err)
 	s.Require().Len(updates, 1)
 	h := updates[0]
@@ -64,12 +64,10 @@ func (s *HistoryStoreTestSuite) TestAddUpdateTx() {
 }
 
 func (s *HistoryStoreTestSuite) TestGetUpdates() {
-	since := time.Now().Add(-1 * time.Minute)
-
 	s.addUpdate("project", 1, 1, "created")
 	s.addUpdate("task", 10, 1, "created")
 
-	updates, err := s.historyStore.GetUpdates(since)
+	updates, err := s.historyStore.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 2)
 
@@ -83,6 +81,35 @@ func (s *HistoryStoreTestSuite) TestGetUpdates() {
 	s.Equal(int64(1), updates[1].ProjectID)
 	s.Equal("created", updates[1].Operation)
 }
+func (s *HistoryStoreTestSuite) TestGetUpdatesAfterID() {
+	s.addUpdate("task", 10, 1, "create")
+	first, err := s.historyStore.GetUpdates(0)
+	s.Require().NoError(err)
+	s.Require().Len(first, 1)
+
+	// A record written in the same second as the last one seen is still returned.
+	_, err = s.db.Exec("INSERT INTO whack_history (created_at, object_type, object_id, project_id, operation) "+
+		"SELECT created_at, 'task', 11, 1, 'create' FROM whack_history WHERE id = ?", first[0].ID)
+	s.Require().NoError(err)
+
+	next, err := s.historyStore.GetUpdates(first[0].ID)
+	s.Require().NoError(err)
+	s.Require().Len(next, 1)
+	s.Equal(int64(11), next[0].ObjectID)
+}
+
+func (s *HistoryStoreTestSuite) TestGetUpdatesStartsAtTheLastHour() {
+	_, err := s.db.Exec("INSERT INTO whack_history (created_at, object_type, object_id, project_id, operation) " +
+		"VALUES (datetime('now', '-2 hours'), 'task', 1, 1, 'create')")
+	s.Require().NoError(err)
+	s.addUpdate("task", 2, 1, "create")
+
+	updates, err := s.historyStore.GetUpdates(0)
+	s.Require().NoError(err)
+	s.Require().Len(updates, 1)
+	s.Equal(int64(2), updates[0].ObjectID)
+}
+
 func (s *HistoryStoreTestSuite) TestPassiveTTL() {
 	// Manually insert an old record
 	oldTime := time.Now().Add(-8 * 24 * time.Hour).Format("2006-01-02 15:04:05")
@@ -97,7 +124,7 @@ func (s *HistoryStoreTestSuite) TestPassiveTTL() {
 	s.Equal(1, count)
 
 	// Trigger cleanup via GetUpdates
-	_, err = s.historyStore.GetUpdates(time.Now())
+	_, err = s.historyStore.GetUpdates(0)
 	s.NoError(err)
 
 	// Verify old record is gone

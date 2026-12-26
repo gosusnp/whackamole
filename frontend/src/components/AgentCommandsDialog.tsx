@@ -164,7 +164,7 @@ export function AgentCommandsDialog({ projectId, projectName }: AgentCommandsDia
 
         {loadError ? (
           <div role="alert">
-            <Text small className="text-type-bug">
+            <Text small className="text-danger">
               Failed to load commands. Close and reopen to try again.
             </Text>
           </div>
@@ -225,7 +225,7 @@ export function AgentCommandsDialog({ projectId, projectName }: AgentCommandsDia
               />
               {error && error.at === null && (
                 <div role="alert">
-                  <Text small className="text-type-bug">
+                  <Text small className="text-danger">
                     {error.message}
                   </Text>
                 </div>

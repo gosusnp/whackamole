@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/gosusnp/whackamole/internal/types"
 	"github.com/stretchr/testify/suite"
@@ -62,7 +61,7 @@ func (s *TaskStoreTestSuite) TestCreate() {
 	s.Equal(types.TaskStatusNotStarted, t.Status)
 
 	// Verify history event (project create + task create)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 2)
 	s.Equal("task", updates[1].ObjectType)
@@ -120,7 +119,7 @@ func (s *TaskStoreTestSuite) TestUpdate() {
 	s.Equal(types.TaskStatusInProgress, updated.Status)
 
 	// Verify history event (project create + task create + task update)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 3)
 	s.Equal("task", updates[2].ObjectType)
@@ -163,7 +162,7 @@ func (s *TaskStoreTestSuite) TestPatch() {
 	s.Equal(types.TaskTypeBug, patched.Type)
 
 	// Verify history event (project create + task create + 2 task patches)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 4)
 	s.Equal("task", updates[3].ObjectType)
@@ -193,7 +192,7 @@ func (s *TaskStoreTestSuite) TestDelete() {
 	s.Error(err)
 
 	// Verify history event (project create + task create + task delete)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 3)
 	s.Equal("task", updates[2].ObjectType)
@@ -209,7 +208,7 @@ func (s *TaskStoreTestSuite) TestDeleteCompleted() {
 	t4, _ := s.taskStore.Create(s.project.ID, "Closed", "", "", types.TaskStatusClosed)
 
 	// Initial history count (1 project + 4 tasks)
-	updates, _ := s.history.GetUpdates(time.Time{})
+	updates, _ := s.history.GetUpdates(0)
 	initialHistoryLen := len(updates)
 	s.Equal(5, initialHistoryLen)
 
@@ -226,7 +225,7 @@ func (s *TaskStoreTestSuite) TestDeleteCompleted() {
 	}
 
 	// Verify history events (2 new delete events)
-	updates, err = s.history.GetUpdates(time.Time{})
+	updates, err = s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, initialHistoryLen+2)
 

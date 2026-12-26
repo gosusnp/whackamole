@@ -85,7 +85,7 @@ export function DeleteProjectDialog({
         </button>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="form-stack">
         <Columns vertical>
           <Column>
             <Text>
@@ -107,7 +107,7 @@ export function DeleteProjectDialog({
           </Column>
         </Columns>
 
-        {error && <Text className="text-type-bug text-xs">{error}</Text>}
+        {error && <Text className="text-error">{error}</Text>}
 
         <Row justify="end" gap={2}>
           <Button variant="secondary" onClick={() => setOpen(false)} disabled={submitting}>
@@ -117,7 +117,7 @@ export function DeleteProjectDialog({
             variant="primary"
             type="submit"
             disabled={submitting || confirmName !== projectName}
-            className="btn-destructive-large !px-4 !py-2 !text-sm !shadow-none"
+            className="btn-destructive-large btn-destructive-compact"
           >
             {submitting ? 'Deleting...' : 'Delete Project'}
           </Button>

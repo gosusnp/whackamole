@@ -20,7 +20,7 @@ func NewConfigStore(db *sql.DB) *ConfigStore {
 
 func (s *ConfigStore) UpdateConfig(key types.GlobalConfigKey, value string) error {
 	if !key.IsValid() {
-		return fmt.Errorf("invalid config key: %s", key)
+		return invalidf("invalid config key: %s", key)
 	}
 
 	_, err := s.db.Exec(`

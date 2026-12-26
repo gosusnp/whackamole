@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { useState, useCallback, useRef, useEffect } from 'preact/hooks';
+import { useState, useRef, useEffect } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { Card } from './ui/Card';
 import { Text } from './ui/Text';
@@ -18,21 +18,22 @@ import { TaskTypeBadge } from './TaskTypeBadge';
 import { DeletionProgressBar } from './DeletionProgressBar';
 import { useDeletion } from '../contexts/DeletionContext';
 import { Edit2, Save, X, Trash2, Undo2, ChevronDown, ChevronUp } from 'lucide-preact';
+import { updateTask } from '../api';
 import type { Task } from '../types';
 
 interface TaskItemProps {
   task: Task;
   onUpdate: (taskId: number, updates: Partial<Task>) => void;
-  onDelete: (taskId: number) => void;
 }
 
-export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: TaskItemProps) {
+export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps) {
   const [isEditing, setIsEditing] = useState(false);
-  const { startDeletion, cancelDeletion, getDeletion } = useDeletion();
+  const { startDeletion, cancelDeletion, getDeletion, getFailure } = useDeletion();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const deletionInfo = getDeletion(task.id);
   const isDeleting = !!deletionInfo;
+  const failure = getFailure(task.id);
   const [name, setName] = useState(task.name);
   const [description, setDescription] = useState(task.description || '');
   const [isSaving, setIsSaving] = useState(false);
@@ -67,11 +68,7 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
         description: description,
       };
 
-      const response = await fetch(`/api/tasks/${task.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
+      const response = await updateTask(task.id, updates);
 
       if (response.ok) {
         onUpdate(task.id, updates);
@@ -87,24 +84,8 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
     }
   };
 
-  const handleDeleteStart = () => startDeletion(task.id);
+  const handleDeleteStart = () => startDeletion(task.id, task.projectId);
   const handleDeleteCancel = () => cancelDeletion(task.id);
-
-  const handleDeleteCommit = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/tasks/${task.id}`, { method: 'DELETE' });
-      if (response.ok) {
-        onDelete(task.id);
-        cancelDeletion(task.id);
-      } else {
-        console.error('Failed to delete task');
-        cancelDeletion(task.id);
-      }
-    } catch (err) {
-      console.error('Error deleting task:', err);
-      cancelDeletion(task.id);
-    }
-  }, [task.id, onDelete, cancelDeletion]);
 
   const handleCancel = () => {
     setName(task.name);
@@ -145,24 +126,29 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
           <Button
             variant="primary"
             onClick={handleDeleteCancel}
+            disabled={deletionInfo.sent}
             aria-label="Undo delete"
             className="btn-destructive-large"
           >
-            <Undo2 size={16} className="mr-2" />
+            <Undo2 size={16} className="btn-icon-leading" />
             UNDO DELETION
           </Button>
           <DeletionProgressBar
             taskId={task.id}
             startTime={deletionInfo.startTime}
-            onComplete={handleDeleteCommit}
             position="top"
-            className="h-[3px]"
+            className="deletion-bar-thick"
           />
         </div>
       )}
-      <div className="flex flex-col gap-4">
+      <div className="task-body">
+        {failure !== undefined && (
+          <Text role="alert" className="text-error">
+            Couldn't delete this task. {failure}
+          </Text>
+        )}
         <Row justify="between" items="start" gap={4}>
-          <div className="flex flex-1 flex-col gap-1">
+          <div className="task-title">
             {isEditing ? (
               <>
                 <Input value={name} onValueChange={setName} placeholder="Task name" />
@@ -179,7 +165,7 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
             )}
           </div>
 
-          <div className="flex flex-shrink-0 gap-2 pt-1">
+          <div className="task-actions">
             {isEditing ? (
               <>
                 <Button

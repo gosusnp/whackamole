@@ -7,8 +7,10 @@ Preact + TypeScript, built with Vite. Tailwind CSS v4, Radix UI (through `preact
 1. **No inline styling.** Define semantic classes in `src/index.css` (`@theme`, `@layer components`).
    - No: `className="flex p-4 bg-red-500"`
    - Yes: `className="card-base"`
+   - `style` is only for a value computed while running.
+   - A class that overrides another goes after it in `index.css`.
 2. **Reusable primitives** live in `src/components/ui` and stay generic. Import Preact types with `import type`.
-3. **Pages** (`src/pages/`) are composed only of those primitives. A new layout pattern becomes a primitive first.
+3. **Pages** (`src/pages/`) use only those primitives and the components in `src/components`, with no raw elements. A new layout pattern becomes a primitive first.
 
 `/design-elements` demos the primitives, in the [dev server](#development) only.
 
@@ -21,7 +23,7 @@ Preact + TypeScript, built with Vite. Tailwind CSS v4, Radix UI (through `preact
 ## Behaviour to Know
 
 - **Live updates:** `useHistoryPolling` polls the [change feed](architecture.md#change-feed), so changes made by the CLI or agents show up.
-- **Task deletion is deferred** so it can be undone. The pending state lives in `DeletionContext`, above the task cards, so it survives them remounting.
+- **Task deletion is deferred** so it can be undone. `DeletionContext` owns the timers, above the task cards, so that they run whatever is on screen. Leaving a project's task list or the page sends what is pending.
 
 ## Build
 

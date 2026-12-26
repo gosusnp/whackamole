@@ -6,7 +6,6 @@ package db
 import (
 	"database/sql"
 	"fmt"
-	"time"
 
 	"github.com/gosusnp/whackamole/internal/types"
 )
@@ -34,12 +33,20 @@ func (s *HistoryStore) AddUpdateTx(tx *sql.Tx, objectType string, objectID int64
 	return nil
 }
 
-// GetUpdates returns the records created after since, then purges old ones.
-func (s *HistoryStore) GetUpdates(since time.Time) ([]types.History, error) {
+// GetUpdates returns the records that follow after, oldest first, or those of the
+// last hour if after is 0. Then it purges old ones.
+//
+// The position is a record's ID, not its time: several records can share the
+// second they were written in.
+func (s *HistoryStore) GetUpdates(after types.HistoryID) ([]types.History, error) {
 	defer s.cleanup()
 
-	query := "SELECT id, created_at, object_type, object_id, project_id, operation FROM whack_history WHERE created_at > ? ORDER BY created_at ASC"
-	rows, err := s.db.Query(query, since)
+	where, args := "id > ?", []any{after}
+	if after == 0 {
+		where, args = "created_at > datetime('now', '-1 hour')", nil
+	}
+	query := "SELECT id, created_at, object_type, object_id, project_id, operation FROM whack_history WHERE " + where + " ORDER BY id"
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get history updates: %w", err)
 	}

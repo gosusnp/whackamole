@@ -111,7 +111,7 @@ export function AgentCommandEntry({
       />
       {error && (
         <div role="alert">
-          <Text small className="text-type-bug">
+          <Text small className="text-danger">
             {error}
           </Text>
         </div>

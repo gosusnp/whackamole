@@ -13,7 +13,12 @@ import { Columns, Column } from './ui/Columns';
 import { ToggleGroup } from './ui/ToggleGroup';
 import { Text } from './ui/Text';
 import { Plus } from 'lucide-preact';
-import type { TaskType } from '../types';
+import { TASK_TYPES, type TaskType } from '../types';
+
+const TYPE_ITEMS = TASK_TYPES.map((value) => ({
+  value,
+  label: value.charAt(0).toUpperCase() + value.slice(1),
+}));
 
 interface CreateTaskDialogProps {
   projectId: number;
@@ -103,13 +108,7 @@ export function CreateTaskDialog({ projectId, onTaskCreated }: CreateTaskDialogP
             <ToggleGroup
               value={type}
               onValueChange={(val) => setType(val as TaskType)}
-              items={[
-                { value: 'feat', label: 'Feat' },
-                { value: 'bug', label: 'Bug' },
-                { value: 'docs', label: 'Docs' },
-                { value: 'refactor', label: 'Refactor' },
-                { value: 'chore', label: 'Chore' },
-              ]}
+              items={TYPE_ITEMS}
             />
           </Column>
           <Column>
@@ -124,7 +123,7 @@ export function CreateTaskDialog({ projectId, onTaskCreated }: CreateTaskDialogP
             />
           </Column>
 
-          {error && <Text className="text-type-bug text-xs">{error}</Text>}
+          {error && <Text className="text-error">{error}</Text>}
 
           <Row justify="end" gap={2}>
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={submitting}>

@@ -6,30 +6,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/preact';
 import { useHistoryPolling } from './useHistoryPolling';
+import type { TaskEvent } from '../types';
 
 function TestComponent({
   selectedProjectId,
-  onTaskEvent,
+  onTaskEvents,
   onProjectEvent,
   onNotification,
 }: {
   selectedProjectId: string | undefined;
-  onTaskEvent: (event: {
-    projectId: number;
-    taskId: number;
-    operation: string;
-    timestamp: number;
-  }) => void;
+  onTaskEvents: (events: TaskEvent[]) => void;
   onProjectEvent: () => void;
   onNotification: (projectId: number) => void;
 }) {
-  useHistoryPolling(selectedProjectId, onTaskEvent, onProjectEvent, onNotification);
+  useHistoryPolling(selectedProjectId, onTaskEvents, onProjectEvent, onNotification);
   return null;
 }
 
 describe('useHistoryPolling', () => {
   const mockFetch = vi.fn();
-  const onTaskEvent = vi.fn();
+  const onTaskEvents = vi.fn();
   const onProjectEvent = vi.fn();
   const onNotification = vi.fn();
 
@@ -53,14 +49,14 @@ describe('useHistoryPolling', () => {
     render(
       <TestComponent
         selectedProjectId="1"
-        onTaskEvent={onTaskEvent}
+        onTaskEvents={onTaskEvents}
         onProjectEvent={onProjectEvent}
         onNotification={onNotification}
       />,
     );
 
     // Initial immediate poll
-    expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/history?since='));
+    expect(mockFetch).toHaveBeenCalledWith('/api/history');
 
     mockFetch.mockClear();
 
@@ -69,7 +65,26 @@ describe('useHistoryPolling', () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
-    expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/history?since='));
+    expect(mockFetch).toHaveBeenCalledWith('/api/history');
+  });
+
+  it('asks for what follows the last change seen', async () => {
+    const change = { id: 7, objectType: 'project', objectId: 1, projectId: 1, operation: 'update' };
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([change]) });
+
+    render(
+      <TestComponent
+        selectedProjectId="1"
+        onTaskEvents={onTaskEvents}
+        onProjectEvent={onProjectEvent}
+        onNotification={onNotification}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(mockFetch).toHaveBeenLastCalledWith('/api/history?afterHistoryId=7');
   });
 
   it('triggers onNotification for task events in other projects', async () => {
@@ -97,7 +112,7 @@ describe('useHistoryPolling', () => {
     render(
       <TestComponent
         selectedProjectId="1"
-        onTaskEvent={onTaskEvent}
+        onTaskEvents={onTaskEvents}
         onProjectEvent={onProjectEvent}
         onNotification={onNotification}
       />,
@@ -108,8 +123,8 @@ describe('useHistoryPolling', () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
-    expect(onNotification).toHaveBeenCalledWith(2);
-    expect(onTaskEvent).not.toHaveBeenCalled();
+    expect(onNotification).toHaveBeenCalledWith(2, 10, 'update');
+    expect(onTaskEvents).not.toHaveBeenCalled();
   });
 
   it('triggers onTaskEvent for task events in the selected project', async () => {
@@ -137,7 +152,7 @@ describe('useHistoryPolling', () => {
     render(
       <TestComponent
         selectedProjectId="1"
-        onTaskEvent={onTaskEvent}
+        onTaskEvents={onTaskEvents}
         onProjectEvent={onProjectEvent}
         onNotification={onNotification}
       />,
@@ -148,13 +163,7 @@ describe('useHistoryPolling', () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
-    expect(onTaskEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectId: 1,
-        taskId: 10,
-        operation: 'update',
-      }),
-    );
+    expect(onTaskEvents).toHaveBeenCalledWith([{ projectId: 1, taskId: 10, operation: 'update' }]);
     expect(onNotification).not.toHaveBeenCalled();
   });
 
@@ -183,7 +192,7 @@ describe('useHistoryPolling', () => {
     render(
       <TestComponent
         selectedProjectId="1"
-        onTaskEvent={onTaskEvent}
+        onTaskEvents={onTaskEvents}
         onProjectEvent={onProjectEvent}
         onNotification={onNotification}
       />,

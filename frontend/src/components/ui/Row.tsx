@@ -15,18 +15,23 @@ interface RowProps {
 }
 
 const justifyMap = {
-  start: 'justify-start',
-  center: 'justify-center',
-  end: 'justify-end',
-  between: 'justify-between',
+  start: 'layout-justify-start',
+  center: 'layout-justify-center',
+  end: 'layout-justify-end',
+  between: 'layout-justify-between',
 } as const;
 const itemsMap = {
-  start: 'items-start',
-  center: 'items-center',
-  end: 'items-end',
-  baseline: 'items-baseline',
+  start: 'layout-items-start',
+  center: 'layout-items-center',
+  end: 'layout-items-end',
+  baseline: 'layout-items-baseline',
 } as const;
-const gapMap = { 2: 'gap-2', 4: 'gap-4', 6: 'gap-6', 8: 'gap-8' } as const;
+const gapMap = {
+  2: 'layout-gap-2',
+  4: 'layout-gap-4',
+  6: 'layout-gap-6',
+  8: 'layout-gap-8',
+} as const;
 
 export function Row({
   children,
@@ -38,7 +43,7 @@ export function Row({
 }: RowProps) {
   const baseClassName = `layout-row ${justifyMap[justify]} ${itemsMap[items]} ${gapMap[gap]}`;
   let fullClassName = extraClassName ? `${baseClassName} ${extraClassName}` : baseClassName;
-  if (fullWidth) fullClassName += ' w-full';
+  if (fullWidth) fullClassName += ' layout-full';
 
   return <div className={fullClassName}>{children}</div>;
 }

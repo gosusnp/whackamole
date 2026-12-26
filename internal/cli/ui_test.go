@@ -304,6 +304,54 @@ func TestUIAPI(t *testing.T) {
 		assert.True(t, found, "History should contain project creation event")
 	})
 
+	t.Run("ErrorStatus", func(t *testing.T) {
+		send := func(method, path, body string) int {
+			req, err := http.NewRequest(method, server.URL+path, bytes.NewBufferString(body))
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			return resp.StatusCode
+		}
+		project, err := db.NewProjectStore(database, db.NewHistoryStore(database)).Create("Errors", "errs")
+		require.NoError(t, err)
+		id := strconv.FormatInt(int64(project.ID), 10)
+		_, err = db.NewProjectStore(database, db.NewHistoryStore(database)).Create("Taken", "cmds-taken")
+		require.NoError(t, err)
+
+		for _, c := range []struct {
+			method, path, body string
+			status             int
+		}{
+			{"POST", "/api/projects", `{"name":""}`, http.StatusBadRequest},
+			{"POST", "/api/projects", `{"name":"Again","key":"errs"}`, http.StatusConflict},
+			{"PUT", "/api/projects/" + id, `{"name":"Errors","key":"cmds-taken"}`, http.StatusConflict},
+			{"PUT", "/api/projects/999", `{"name":"x","key":"x"}`, http.StatusNotFound},
+			{"GET", "/api/projects/999", "", http.StatusNotFound},
+			{"POST", "/api/tasks", `{"projectId":999,"name":"x"}`, http.StatusBadRequest},
+			{"POST", "/api/tasks", `{"projectId":` + id + `,"name":"x","type":"nope"}`, http.StatusBadRequest},
+			{"PUT", "/api/tasks/999", `{"name":"x","type":"feat","status":"review"}`, http.StatusNotFound},
+			{"PATCH", "/api/tasks/999", `{"name":"x"}`, http.StatusNotFound},
+			{"PATCH", "/api/tasks/999", `{"nope":"x"}`, http.StatusBadRequest},
+			{"GET", "/api/tasks/999", "", http.StatusNotFound},
+			{"GET", "/api/tasks?projectId=x", "", http.StatusBadRequest},
+			{"GET", "/api/history?afterHistoryId=x", "", http.StatusBadRequest},
+		} {
+			assert.Equal(t, c.status, send(c.method, c.path, c.body), "%s %s %s", c.method, c.path, c.body)
+		}
+
+		// A task with a finding still open cannot be deleted.
+		task, err := db.NewTaskStore(database, db.NewHistoryStore(database)).Create(project.ID, "Reviewed", "", "", "")
+		require.NoError(t, err)
+		_, err = db.NewSessionStore(database).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
+		require.NoError(t, err)
+		_, err = db.NewFindingStore(database).Add(task.ID, db.NewFinding{
+			Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: "reviewer-session",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusConflict, send("DELETE", "/api/tasks/"+strconv.FormatInt(int64(task.ID), 10), ""))
+	})
+
 	t.Run("ProjectCommands", func(t *testing.T) {
 		history := db.NewHistoryStore(database)
 		p, err := db.NewProjectStore(database, history).Create("Commands", "cmds")
@@ -317,6 +365,7 @@ func TestUIAPI(t *testing.T) {
 		}
 		assert.Equal(t, http.StatusCreated, post(`{"command":"go test ./...","description":"Tests","roles":[]}`).StatusCode)
 		assert.Equal(t, http.StatusBadRequest, post(`{"command":"a && b","description":"x"}`).StatusCode)
+		assert.Equal(t, http.StatusConflict, post(`{"command":"go test ./...","description":"Again"}`).StatusCode)
 
 		resp, err := http.Get(url)
 		require.NoError(t, err)

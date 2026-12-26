@@ -36,13 +36,12 @@ const renderTask = (
   props: {
     task?: Task;
     onUpdate?: (taskId: number, updates: Partial<Task>) => void;
-    onDelete?: (taskId: number) => void;
   } = {},
 ) => {
-  const { task = mockTask, onUpdate = vi.fn(), onDelete = vi.fn() } = props;
+  const { task = mockTask, onUpdate = vi.fn() } = props;
   return render(
     <DeletionProvider>
-      <TaskItem task={task} onUpdate={onUpdate} onDelete={onDelete} />
+      <TaskItem task={task} onUpdate={onUpdate} />
     </DeletionProvider>,
   );
 };
@@ -234,35 +233,32 @@ describe('TaskItem', () => {
       expect(screen.getByRole('button', { name: 'Delete task' })).toBeInTheDocument();
     });
 
-    it('commits deletion after 10 seconds', async () => {
-      const onDelete = vi.fn();
-      renderTask({ onDelete });
-
-      // Start deletion
+    it('sends the deletion after 10 seconds', async () => {
+      renderTask();
       fireEvent.click(screen.getByRole('button', { name: 'Delete task' }));
-      expect(screen.getByRole('button', { name: 'Undo delete' })).toBeInTheDocument();
 
-      // Fast-forward 10 seconds
       await act(async () => {
         vi.advanceTimersByTime(10000);
       });
 
-      // Wait for the async delete operation to complete
-      await waitFor(
-        () => {
-          expect(mockFetch).toHaveBeenCalledWith(`/api/tasks/${mockTask.id}`, {
-            method: 'DELETE',
-          });
-        },
-        { timeout: 2000 },
-      );
+      expect(mockFetch).toHaveBeenCalledWith(`/api/tasks/${mockTask.id}`, {
+        method: 'DELETE',
+        keepalive: true,
+      });
+    });
 
-      await waitFor(
-        () => {
-          expect(onDelete).toHaveBeenCalledWith(mockTask.id);
-        },
-        { timeout: 2000 },
-      );
+    it('says so on the card when the deletion is refused', async () => {
+      const reason = 'cannot delete task 1: 2 finding(s) not closed';
+      mockFetch.mockResolvedValue({ ok: false, text: () => Promise.resolve(`${reason}\n`) });
+      renderTask();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete task' }));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(`Couldn't delete this task. ${reason}`);
+      expect(screen.getByRole('button', { name: 'Delete task' })).toBeInTheDocument();
     });
   });
 

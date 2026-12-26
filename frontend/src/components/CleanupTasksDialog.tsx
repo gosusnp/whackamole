@@ -62,7 +62,7 @@ export function CleanupTasksDialog({
         }
       }}
       trigger={
-        <Button variant="secondary" disabled={disabled} className="text-red-500 hover:text-red-600">
+        <Button variant="secondary" disabled={disabled} className="btn-danger-text">
           Clear Finished
         </Button>
       }
@@ -73,12 +73,12 @@ export function CleanupTasksDialog({
             Are you sure you want to delete all <strong>completed</strong> and{' '}
             <strong>closed</strong> tasks?
           </Text>
-          <Text small muted className="mt-2">
+          <Text small muted className="text-notice">
             This action cannot be undone.
           </Text>
         </Column>
 
-        {error && <Text className="text-type-bug text-xs">{error}</Text>}
+        {error && <Text className="text-error">{error}</Text>}
 
         <Row justify="end" gap={2}>
           <Button variant="secondary" onClick={() => setOpen(false)} disabled={submitting}>
@@ -88,7 +88,7 @@ export function CleanupTasksDialog({
             variant="primary"
             onClick={handleCleanup}
             disabled={submitting}
-            className="bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600"
+            className="btn-danger-solid"
           >
             {submitting ? 'Clearing...' : 'Clear Finished'}
           </Button>

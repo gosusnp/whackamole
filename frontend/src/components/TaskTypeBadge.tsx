@@ -6,20 +6,15 @@
 import { useState } from 'preact/hooks';
 import { Popover } from './ui/Popover';
 import { ToggleGroup } from './ui/ToggleGroup';
-import type { Task, TaskType } from '../types';
+import { updateTask } from '../api';
+import { TASK_TYPES, type Task, type TaskType } from '../types';
 
 interface TaskTypeBadgeProps {
   task: Task;
   onTypeUpdate: (newType: TaskType) => void;
 }
 
-const TYPE_OPTIONS = [
-  { value: 'feat', label: 'feat' },
-  { value: 'bug', label: 'bug' },
-  { value: 'docs', label: 'docs' },
-  { value: 'refactor', label: 'refactor' },
-  { value: 'chore', label: 'chore' },
-];
+const TYPE_OPTIONS = TASK_TYPES.map((value) => ({ value, label: value }));
 
 export function TaskTypeBadge({ task, onTypeUpdate }: TaskTypeBadgeProps) {
   const [isUpdating, setIsUpdating] = useState(false);
@@ -39,11 +34,7 @@ export function TaskTypeBadge({ task, onTypeUpdate }: TaskTypeBadgeProps) {
         type: newType as TaskType,
       };
 
-      const response = await fetch(`/api/tasks/${task.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
+      const response = await updateTask(task.id, updates);
 
       if (response.ok) {
         onTypeUpdate(newType as TaskType);

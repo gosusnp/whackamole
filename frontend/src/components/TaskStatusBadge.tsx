@@ -6,21 +6,15 @@
 import { useState } from 'preact/hooks';
 import { Popover } from './ui/Popover';
 import { ToggleGroup } from './ui/ToggleGroup';
-import type { Task, TaskStatus } from '../types';
+import { updateTask } from '../api';
+import { TASK_STATUSES, STATUS_LABELS, type Task, type TaskStatus } from '../types';
 
 interface TaskStatusBadgeProps {
   task: Task;
   onStatusUpdate: (newStatus: TaskStatus) => void;
 }
 
-const STATUS_OPTIONS = [
-  { value: 'notStarted', label: 'NOT STARTED' },
-  { value: 'inProgress', label: 'IN PROGRESS' },
-  { value: 'review', label: 'REVIEW' },
-  { value: 'blocked', label: 'BLOCKED' },
-  { value: 'completed', label: 'COMPLETED' },
-  { value: 'closed', label: 'CLOSED' },
-];
+const STATUS_OPTIONS = TASK_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }));
 
 export function TaskStatusBadge({ task, onStatusUpdate }: TaskStatusBadgeProps) {
   const [isUpdating, setIsUpdating] = useState(false);
@@ -40,11 +34,7 @@ export function TaskStatusBadge({ task, onStatusUpdate }: TaskStatusBadgeProps) 
         status: newStatus as TaskStatus,
       };
 
-      const response = await fetch(`/api/tasks/${task.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
+      const response = await updateTask(task.id, updates);
 
       if (response.ok) {
         onStatusUpdate(newStatus as TaskStatus);

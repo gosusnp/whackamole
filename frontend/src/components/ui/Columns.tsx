@@ -13,7 +13,12 @@ interface ColumnsProps {
   className?: string;
 }
 
-const gapMap = { 2: 'gap-2', 4: 'gap-4', 6: 'gap-6', 8: 'gap-8' } as const;
+const gapMap = {
+  2: 'layout-gap-2',
+  4: 'layout-gap-4',
+  6: 'layout-gap-6',
+  8: 'layout-gap-8',
+} as const;
 
 export function Columns({
   children,
@@ -24,7 +29,7 @@ export function Columns({
 }: ColumnsProps) {
   const baseClassName = vertical ? 'layout-columns layout-columns-vertical' : 'layout-columns';
   let fullClassName = `${baseClassName} ${gapMap[gap]} ${extraClassName || ''}`;
-  if (fullWidth) fullClassName += ' w-full';
+  if (fullWidth) fullClassName += ' layout-full';
 
   return <div className={fullClassName.trim()}>{children}</div>;
 }

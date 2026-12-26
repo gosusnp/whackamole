@@ -6,12 +6,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/preact';
 import { ProjectDashboard } from './ProjectDashboard';
+import { DeletionProvider, useDeletion } from '../contexts/DeletionContext';
 import type { ComponentChildren } from 'preact';
 
 vi.mock('../components/TaskList', () => ({
-  TaskList: ({ projectId }: { projectId: number }) => (
-    <div data-testid="task-list" data-project-id={projectId} />
-  ),
+  // Stands in for a task card too: it deletes task 7 and leaves at once.
+  TaskList: ({ projectId }: { projectId: number }) => {
+    const { startDeletion, commitProject } = useDeletion();
+    return (
+      <div data-testid="task-list" data-project-id={projectId}>
+        <button
+          onClick={() => {
+            startDeletion(7, projectId);
+            commitProject(projectId);
+          }}
+        >
+          Delete 7
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('../components/ui/Tabs', () => ({
@@ -36,6 +50,9 @@ vi.mock('../components/ui/Tabs', () => ({
           {item.notificationCount ? ` (${item.notificationCount})` : ''}
         </button>
       ))}
+      {items.map(
+        (item) => item.id === value && <div key={item.id}>{item.content as ComponentChildren}</div>,
+      )}
     </div>
   ),
 }));
@@ -68,6 +85,13 @@ const mockProjects = [
   { id: 2, name: 'Beta', key: 'beta' },
 ];
 
+const renderDashboard = () =>
+  render(
+    <DeletionProvider>
+      <ProjectDashboard />
+    </DeletionProvider>,
+  );
+
 describe('ProjectDashboard', () => {
   const mockFetch = vi.fn();
 
@@ -82,7 +106,7 @@ describe('ProjectDashboard', () => {
 
   it('shows loading state initially', () => {
     mockFetch.mockReturnValue(new Promise(() => {}));
-    render(<ProjectDashboard />);
+    renderDashboard();
     expect(screen.getByText('Loading projects...')).toBeInTheDocument();
   });
 
@@ -92,7 +116,7 @@ describe('ProjectDashboard', () => {
       json: () => Promise.resolve(mockProjects),
     });
 
-    render(<ProjectDashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: 'Alpha' })).toBeInTheDocument();
@@ -106,7 +130,7 @@ describe('ProjectDashboard', () => {
       json: () => Promise.resolve([]),
     });
 
-    render(<ProjectDashboard />);
+    renderDashboard();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -118,7 +142,7 @@ describe('ProjectDashboard', () => {
   it('shows error state when fetch rejects', async () => {
     mockFetch.mockRejectedValue(new Error('Network error'));
 
-    render(<ProjectDashboard />);
+    renderDashboard();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -129,7 +153,7 @@ describe('ProjectDashboard', () => {
   it('shows error when response is not ok', async () => {
     mockFetch.mockResolvedValue({ ok: false });
 
-    render(<ProjectDashboard />);
+    renderDashboard();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -147,7 +171,7 @@ describe('ProjectDashboard', () => {
       return null;
     });
 
-    render(<ProjectDashboard />);
+    renderDashboard();
 
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: 'Beta' })).toHaveAttribute('aria-selected', 'true');
@@ -161,7 +185,7 @@ describe('ProjectDashboard', () => {
     });
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
 
-    render(<ProjectDashboard />);
+    renderDashboard();
 
     await waitFor(() => screen.getByRole('tab', { name: 'Beta' }));
     act(() => {
@@ -177,21 +201,61 @@ describe('ProjectDashboard', () => {
       json: () => Promise.resolve(mockProjects),
     });
 
-    let capturedOnNotification: (pid: number) => void = () => {};
+    let capturedOnNotification: (pid: number, taskId: number, operation: string) => void = () => {};
     vi.mocked(useHistoryPolling).mockImplementation((_sid, _ote, _ope, onNotification) => {
       capturedOnNotification = onNotification;
     });
 
-    render(<ProjectDashboard />);
+    renderDashboard();
 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Alpha' })).toBeInTheDocument());
 
     // Trigger notification manually via captured callback
     act(() => {
-      capturedOnNotification(2);
+      capturedOnNotification(2, 10, 'update');
     });
 
     // Check if notification badge is rendered (as text in our mock)
     expect(screen.getByRole('tab', { name: 'Beta (1)' })).toBeInTheDocument();
+  });
+  it('does not badge a project for the deletions this page sent', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(mockProjects) });
+    let notify: (pid: number, taskId: number, operation: string) => void = () => {};
+    vi.mocked(useHistoryPolling).mockImplementation((_sid, _ote, _ope, onNotification) => {
+      notify = onNotification;
+    });
+    renderDashboard();
+    await waitFor(() => screen.getByText('Delete 7'));
+
+    await act(async () => {
+      screen.getByText('Delete 7').click();
+    });
+    act(() => notify(2, 7, 'delete'));
+    expect(screen.getByRole('tab', { name: 'Beta' })).toBeInTheDocument();
+
+    // Someone else's deletion still counts.
+    act(() => notify(2, 8, 'delete'));
+    expect(screen.getByRole('tab', { name: 'Beta (1)' })).toBeInTheDocument();
+  });
+
+  it('keeps the view when a refresh of the projects fails', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(mockProjects) });
+    let refresh = () => {};
+    vi.mocked(useHistoryPolling).mockImplementation((_sid, _ote, onProjectEvent) => {
+      refresh = onProjectEvent;
+    });
+    renderDashboard();
+    await waitFor(() => screen.getByRole('tab', { name: 'Alpha' }));
+
+    mockFetch.mockRejectedValue(new Error('Network error'));
+    await act(async () => refresh());
+
+    expect(screen.getByRole('tab', { name: 'Alpha' })).toBeInTheDocument();
+
+    // A later success forgets the error: with no project left, the empty state shows.
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+    await act(async () => refresh());
+
+    await waitFor(() => expect(screen.getByText(/No projects found/)).toBeInTheDocument());
   });
 });

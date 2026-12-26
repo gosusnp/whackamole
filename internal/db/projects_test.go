@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/gosusnp/whackamole/internal/types"
 	"github.com/stretchr/testify/suite"
@@ -55,7 +54,7 @@ func (s *ProjectStoreTestSuite) TestCreate() {
 	s.False(p.UpdatedAt.IsZero())
 
 	// Verify history event
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 1)
 	s.Equal("project", updates[0].ObjectType)
@@ -161,7 +160,7 @@ func (s *ProjectStoreTestSuite) TestUpdate() {
 	s.False(updated.UpdatedAt.IsZero())
 
 	// Verify history event (create + update)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 2)
 	s.Equal("project", updates[1].ObjectType)
@@ -180,7 +179,7 @@ func (s *ProjectStoreTestSuite) TestDelete() {
 	s.Error(err)
 
 	// Verify history event (create + delete)
-	updates, err := s.history.GetUpdates(time.Time{})
+	updates, err := s.history.GetUpdates(0)
 	s.NoError(err)
 	s.Len(updates, 2)
 	s.Equal("project", updates[1].ObjectType)

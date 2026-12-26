@@ -113,7 +113,7 @@ export function CreateProjectDialog({ onProjectCreated }: CreateProjectDialogPro
         }
       }}
       trigger={
-        <button className="tabs-trigger flex items-center justify-center" aria-label="Add Project">
+        <button className="tabs-trigger tabs-add" aria-label="Add Project">
           <Plus size={16} />
         </button>
       }
@@ -140,12 +140,12 @@ export function CreateProjectDialog({ onProjectCreated }: CreateProjectDialogPro
               onValueChange={handleKeyChange}
               placeholder="e.g. my-awesome-project"
             />
-            <Text small muted className="mt-1">
+            <Text small muted className="text-hint">
               Used for routing and database lookups. Must be slug-like.
             </Text>
           </Column>
 
-          {error && <Text className="text-type-bug text-xs">{error}</Text>}
+          {error && <Text className="text-error">{error}</Text>}
 
           <Row justify="end" gap={2}>
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={submitting}>

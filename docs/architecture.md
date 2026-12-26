@@ -5,6 +5,7 @@ Design principles, how the parts fit, and the traps that span files. Layout and 
 ## Design Principles
 
 - **Fat Store:** all validation, authorization and business logic lives in `internal/db`, not in the CLI. A rule enforced in one interface is a rule the others skip.
+- **Store errors have a kind:** a refusal that the web UI can reach is `ErrInvalid`, `ErrNotFound` or `ErrConflict` ([`errors.go`](../internal/db/errors.go)). The UI answers 400, 404 or 409, and 500 for any other error, so tag a new check the UI can reach.
 - **Hardened types:** domain types (`types.ProjectID`, not `int64`) for identifiers and other domain values, so they can't be mixed up.
 - **camelCase JSON tags** (`json:"projectId"`): one convention across API boundaries.
 - **Self-contained binary:** SQLite without CGO (`modernc.org/sqlite`), with migrations and the web UI embedded, so it is easy to distribute.

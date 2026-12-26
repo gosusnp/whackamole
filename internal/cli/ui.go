@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
@@ -85,31 +84,72 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	return secureUIHandler(mux, port, allowedHosts), nil
 }
 
+// writeJSON answers with value. A failure to send it is not reported: the status
+// is already sent.
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeError answers with the status that fits the kind of a store error.
+func writeError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, db.ErrInvalid):
+		status = http.StatusBadRequest
+	case errors.Is(err, db.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, db.ErrConflict):
+		status = http.StatusConflict
+	}
+	http.Error(w, err.Error(), status)
+}
+
+// decodeJSON reads the request body into value, or answers why it cannot.
+func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {
+	if err := json.NewDecoder(r.Body).Decode(value); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// parseID reads an ID sent by the client, or answers that name is invalid.
+func parseID[T ~int64](w http.ResponseWriter, value, name string) (T, bool) {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid "+name, http.StatusBadRequest)
+		return 0, false
+	}
+	return T(id), true
+}
+
+// queryProjectID reads the required projectId query parameter.
+func queryProjectID(w http.ResponseWriter, r *http.Request) (types.ProjectID, bool) {
+	value := r.URL.Query().Get("projectId")
+	if value == "" {
+		http.Error(w, "projectId query parameter is required", http.StatusBadRequest)
+		return 0, false
+	}
+	return parseID[types.ProjectID](w, value, "projectId")
+}
+
 func registerHistoryHandlers(mux *http.ServeMux, store *db.HistoryStore) {
 	mux.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
-		sinceStr := r.URL.Query().Get("since")
-		var since time.Time
-		var err error
-		if sinceStr != "" {
-			since, err = time.Parse(time.RFC3339, sinceStr)
-			if err != nil {
-				http.Error(w, "invalid since parameter (RFC3339 expected)", http.StatusBadRequest)
+		var after types.HistoryID
+		if value := r.URL.Query().Get("afterHistoryId"); value != "" {
+			var ok bool
+			if after, ok = parseID[types.HistoryID](w, value, "afterHistoryId"); !ok {
 				return
 			}
-		} else {
-			// Default to 1 hour ago if not specified
-			since = time.Now().Add(-1 * time.Hour)
 		}
-
-		updates, err := store.GetUpdates(since)
+		updates, err := store.GetUpdates(after)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(updates); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, updates)
 	})
 }
 
@@ -117,83 +157,62 @@ func registerProjectHandlers(mux *http.ServeMux, store *db.ProjectStore) {
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
 		projects, err := store.List()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(projects); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, projects)
 	})
 
 	mux.HandleFunc("POST /api/projects", func(w http.ResponseWriter, r *http.Request) {
 		var p types.Project
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &p) {
 			return
 		}
 		project, err := store.Create(p.Name, p.Key)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		if err := json.NewEncoder(w).Encode(project); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusCreated, project)
 	})
 
 	mux.HandleFunc("GET /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
-		project, err := store.Get(types.ProjectID(id))
+		project, err := store.Get(id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(project); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, project)
 	})
 
 	mux.HandleFunc("PUT /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
 		var p types.Project
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &p) {
 			return
 		}
-		project, err := store.Update(types.ProjectID(id), p.Name, p.Key)
+		project, err := store.Update(id, p.Name, p.Key)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(project); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, project)
 	})
 
 	mux.HandleFunc("DELETE /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
-		if err := store.Delete(types.ProjectID(id)); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := store.Delete(id); err != nil {
+			writeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -205,22 +224,16 @@ func registerProjectHandlers(mux *http.ServeMux, store *db.ProjectStore) {
 func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, store *db.CommandStore) {
 	// project returns the project of the request, or answers why there is none.
 	project := func(w http.ResponseWriter, r *http.Request) (*types.Project, bool) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
+		if !ok {
 			return nil, false
 		}
-		p, err := projects.Get(types.ProjectID(id))
+		p, err := projects.Get(id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			writeError(w, err)
 			return nil, false
 		}
 		return p, true
-	}
-	writeJSON := func(w http.ResponseWriter, status int, value any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(value)
 	}
 
 	mux.HandleFunc("GET /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +243,7 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 		}
 		commands, err := store.List(p.ID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, commands)
@@ -242,18 +255,13 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 			return
 		}
 		var c types.ProjectCommand
-		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &c) {
 			return
 		}
 		c.ProjectID = p.ID
 		added, err := store.Add(c)
-		if errors.Is(err, db.ErrInvalidCommand) {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, added)
@@ -266,22 +274,16 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 			return
 		}
 		var c types.ProjectCommand
-		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &c) {
 			return
 		}
 		c.ProjectID = p.ID
 		updated, err := store.Update(types.CommandLine(r.URL.Query().Get("command")), c)
-		switch {
-		case errors.Is(err, db.ErrCommandNotFound):
-			http.Error(w, err.Error(), http.StatusNotFound)
-		case errors.Is(err, db.ErrInvalidCommand):
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		case err != nil:
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		default:
-			writeJSON(w, http.StatusOK, updated)
+		if err != nil {
+			writeError(w, err)
+			return
 		}
+		writeJSON(w, http.StatusOK, updated)
 	})
 
 	mux.HandleFunc("DELETE /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
@@ -289,13 +291,8 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 		if !ok {
 			return
 		}
-		err := store.Remove(p.ID, types.CommandLine(r.URL.Query().Get("command")))
-		if errors.Is(err, db.ErrCommandNotFound) {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := store.Remove(p.ID, types.CommandLine(r.URL.Query().Get("command"))); err != nil {
+			writeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -304,136 +301,97 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 
 func registerTaskHandlers(mux *http.ServeMux, store *db.TaskStore) {
 	mux.HandleFunc("GET /api/tasks", func(w http.ResponseWriter, r *http.Request) {
-		projectIDStr := r.URL.Query().Get("projectId")
-		if projectIDStr == "" {
-			http.Error(w, "projectId query parameter is required", http.StatusBadRequest)
+		projectID, ok := queryProjectID(w, r)
+		if !ok {
 			return
 		}
-		projectID, err := strconv.ParseInt(projectIDStr, 10, 64)
+		tasks, err := store.ListByProject(projectID, true)
 		if err != nil {
-			http.Error(w, "invalid projectId", http.StatusBadRequest)
+			writeError(w, err)
 			return
 		}
-		tasks, err := store.ListByProject(types.ProjectID(projectID), true)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(tasks); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, tasks)
 	})
 
 	mux.HandleFunc("POST /api/tasks", func(w http.ResponseWriter, r *http.Request) {
 		var t types.Task
-		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &t) {
 			return
 		}
 		task, err := store.Create(t.ProjectID, t.Name, t.Description, t.Type, t.Status)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		if err := json.NewEncoder(w).Encode(task); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusCreated, task)
 	})
 
 	mux.HandleFunc("GET /api/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.TaskID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
-		task, err := store.Get(types.TaskID(id))
+		task, err := store.Get(id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(task); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, task)
 	})
 
 	mux.HandleFunc("PUT /api/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.TaskID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
 		var t types.Task
-		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &t) {
 			return
 		}
-		task, err := store.Update(types.TaskID(id), t.Name, t.Description, t.Type, t.Status)
+		task, err := store.Update(id, t.Name, t.Description, t.Type, t.Status)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(task); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, task)
 	})
 
 	mux.HandleFunc("PATCH /api/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.TaskID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
 		var updates map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &updates) {
 			return
 		}
-		task, err := store.Patch(types.TaskID(id), updates)
+		task, err := store.Patch(id, updates)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(task); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, task)
 	})
 
 	mux.HandleFunc("DELETE /api/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.PathValue("id")
-		id, err := strconv.ParseInt(idStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		id, ok := parseID[types.TaskID](w, r.PathValue("id"), "id")
+		if !ok {
 			return
 		}
-		if err := store.Delete(types.TaskID(id)); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := store.Delete(id); err != nil {
+			writeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 
 	mux.HandleFunc("DELETE /api/tasks/cleanup", func(w http.ResponseWriter, r *http.Request) {
-		projectIDStr := r.URL.Query().Get("projectId")
-		if projectIDStr == "" {
-			http.Error(w, "projectId query parameter is required", http.StatusBadRequest)
+		projectID, ok := queryProjectID(w, r)
+		if !ok {
 			return
 		}
-		projectID, err := strconv.ParseInt(projectIDStr, 10, 64)
-		if err != nil {
-			http.Error(w, "invalid projectId", http.StatusBadRequest)
-			return
-		}
-		if err := store.DeleteCompleted(types.ProjectID(projectID)); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := store.DeleteCompleted(projectID); err != nil {
+			writeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -444,30 +402,19 @@ func registerConfigHandlers(mux *http.ServeMux, store *db.ConfigStore) {
 	mux.HandleFunc("GET /api/configs", func(w http.ResponseWriter, r *http.Request) {
 		configs, err := store.GetConfigs()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(configs); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
+		writeJSON(w, http.StatusOK, configs)
 	})
 
 	mux.HandleFunc("POST /api/configs", func(w http.ResponseWriter, r *http.Request) {
 		var c types.GlobalConfig
-		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeJSON(w, r, &c) {
 			return
 		}
-
-		if !c.Key.IsValid() {
-			http.Error(w, fmt.Sprintf("invalid config key: %s", c.Key), http.StatusBadRequest)
-			return
-		}
-
-		err := store.UpdateConfig(c.Key, c.Value)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := store.UpdateConfig(c.Key, c.Value); err != nil {
+			writeError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

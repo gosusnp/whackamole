@@ -4,20 +4,16 @@
  */
 
 import { useEffect, useCallback, useRef } from 'preact/hooks';
-import type { History } from '../types';
+import type { History, TaskEvent } from '../types';
 
 export function useHistoryPolling(
   selectedProjectId: string | undefined,
-  onTaskEvent: (event: {
-    projectId: number;
-    taskId: number;
-    operation: string;
-    timestamp: number;
-  }) => void,
+  onTaskEvents: (events: TaskEvent[]) => void,
   onProjectEvent: () => void,
-  onNotification: (projectId: number) => void,
+  onNotification: (projectId: number, taskId: number, operation: string) => void,
 ) {
-  const lastSyncTimestampRef = useRef<string>(new Date(Date.now() - 3600000).toISOString());
+  // Unset until a change is seen: the server then answers with the last hour.
+  const lastHistoryIdRef = useRef<number>();
   const isPollingRef = useRef(false);
 
   const pollHistory = useCallback(
@@ -27,33 +23,35 @@ export function useHistoryPolling(
       isPollingRef.current = true;
 
       try {
-        const res = await fetch(`/api/history?since=${lastSyncTimestampRef.current}`);
+        const after = lastHistoryIdRef.current;
+        const res = await fetch(after ? `/api/history?afterHistoryId=${after}` : '/api/history');
         if (!res.ok) throw new Error('Failed to fetch history');
         const updates = (await res.json()) as History[];
 
         if (!isMounted()) return;
 
         if (updates && updates.length > 0) {
-          lastSyncTimestampRef.current = updates[updates.length - 1].createdAt;
+          lastHistoryIdRef.current = updates[updates.length - 1].id;
+          const taskEvents: TaskEvent[] = [];
 
           for (const update of updates) {
             if (update.objectType === 'task') {
               const pid = update.projectId;
 
               if (String(pid) === selectedProjectId) {
-                onTaskEvent({
+                taskEvents.push({
                   projectId: pid,
                   taskId: update.objectId,
                   operation: update.operation,
-                  timestamp: Date.now(),
                 });
               } else {
-                onNotification(pid);
+                onNotification(pid, update.objectId, update.operation);
               }
             } else if (update.objectType === 'project') {
               onProjectEvent();
             }
           }
+          if (taskEvents.length > 0) onTaskEvents(taskEvents);
         }
       } catch (err) {
         console.error('Error polling history:', err);
@@ -61,7 +59,7 @@ export function useHistoryPolling(
         isPollingRef.current = false;
       }
     },
-    [selectedProjectId, onTaskEvent, onProjectEvent, onNotification],
+    [selectedProjectId, onTaskEvents, onProjectEvent, onNotification],
   );
 
   useEffect(() => {

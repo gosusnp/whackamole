@@ -98,10 +98,10 @@ export function ConfigDialog() {
         </Button>
       }
     >
-      <Columns vertical className="py-4">
+      <Columns vertical className="dialog-section">
         {loadError ? (
           <div role="alert">
-            <Text className="text-type-bug text-xs">
+            <Text className="text-error">
               Failed to load settings. Close and reopen to try again.
             </Text>
           </div>
@@ -109,7 +109,7 @@ export function ConfigDialog() {
           <>
             <Column>
               <Text bold>MCP Instructions</Text>
-              <Text small muted className="mb-2">
+              <Text small muted className="text-lead">
                 Global instructions passed to the MCP server. These direct the AI agent's behavior.
               </Text>
               <TextArea
@@ -122,7 +122,7 @@ export function ConfigDialog() {
 
             <Column>
               <Text bold>Local MD Template</Text>
-              <Text small muted className="mb-2">
+              <Text small muted className="text-lead">
                 Content for CLAUDE.local.md and GEMINI.local.md files. Use $PROJECT_KEY for the
                 project key replacement.
               </Text>

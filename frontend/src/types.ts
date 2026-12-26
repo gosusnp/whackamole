@@ -3,14 +3,25 @@
  * SPDX-License-Identifier: MIT
  */
 
-export type TaskType = 'feat' | 'bug' | 'docs' | 'refactor' | 'chore';
-export type TaskStatus =
-  | 'notStarted'
-  | 'inProgress'
-  | 'review'
-  | 'blocked'
-  | 'completed'
-  | 'closed';
+export const TASK_TYPES = ['feat', 'bug', 'docs', 'refactor', 'chore'] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+export const TASK_STATUSES = [
+  'notStarted',
+  'inProgress',
+  'review',
+  'blocked',
+  'completed',
+  'closed',
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const STATUS_LABELS: Record<TaskStatus, string> = {
+  notStarted: 'NOT STARTED',
+  inProgress: 'IN PROGRESS',
+  review: 'REVIEW',
+  blocked: 'BLOCKED',
+  completed: 'COMPLETED',
+  closed: 'CLOSED',
+};
 
 export interface Task {
   id: number;
@@ -36,6 +47,12 @@ export interface ProjectCommand {
   description: string;
   /** Empty means every role. */
   roles: Role[];
+}
+
+export interface TaskEvent {
+  projectId: number;
+  taskId: number;
+  operation: string;
 }
 
 export interface History {

@@ -5,7 +5,6 @@ package db
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -26,12 +25,6 @@ const (
 // a wildcard in the former, or that chains, redirects or expands in a shell.
 var commandPattern = regexp.MustCompile(`^[A-Za-z0-9 _./:=@,+-]+$`)
 
-// ErrCommandNotFound marks a command the project does not have.
-var ErrCommandNotFound = errors.New("command not found")
-
-// ErrInvalidCommand marks an error caused by the caller's input.
-var ErrInvalidCommand = errors.New("invalid command")
-
 type CommandStore struct {
 	db *sql.DB
 }
@@ -41,7 +34,11 @@ func NewCommandStore(db *sql.DB) *CommandStore {
 }
 
 func invalidCommand(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalidCommand, fmt.Sprintf(format, args...))
+	return invalidf("invalid command: "+format, args...)
+}
+
+func duplicateCommand(command types.CommandLine) error {
+	return conflictf("invalid command: the project already has %q", command)
 }
 
 // cleanCommand returns c with its values trimmed and its roles in a fixed order,
@@ -113,7 +110,7 @@ func (s *CommandStore) Add(c types.ProjectCommand) (*types.ProjectCommand, error
 		return nil, fmt.Errorf("failed to add command: %w", err)
 	}
 	if n == 0 {
-		return nil, invalidCommand("the project already has %q", c.Command)
+		return nil, duplicateCommand(c.Command)
 	}
 	return &c, nil
 }
@@ -141,7 +138,7 @@ func (s *CommandStore) Update(old types.CommandLine, c types.ProjectCommand) (*t
 			return nil, fmt.Errorf("failed to check command: %w", err)
 		}
 		if taken > 0 {
-			return nil, invalidCommand("the project already has %q", c.Command)
+			return nil, duplicateCommand(c.Command)
 		}
 	}
 	res, err := tx.Exec("UPDATE project_commands SET command = ?, description = ?, roles = ? WHERE project_id = ? AND command = ?",
@@ -154,7 +151,7 @@ func (s *CommandStore) Update(old types.CommandLine, c types.ProjectCommand) (*t
 		return nil, fmt.Errorf("failed to update command: %w", err)
 	}
 	if n == 0 {
-		return nil, fmt.Errorf("%w: %q", ErrCommandNotFound, old)
+		return nil, notFoundf("command not found: %q", old)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
@@ -183,7 +180,7 @@ func (s *CommandStore) Remove(projectID types.ProjectID, command types.CommandLi
 		return fmt.Errorf("failed to remove command: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("%w: %q", ErrCommandNotFound, command)
+		return notFoundf("command not found: %q", command)
 	}
 	return nil
 }

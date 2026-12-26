@@ -11,15 +11,20 @@ interface TextProps {
   small?: boolean;
   bold?: boolean;
   className?: string;
+  role?: 'alert';
 }
 
-export function Text({ children, muted, small, bold, className: extraClassName }: TextProps) {
-  let baseClass = 'text-base';
+export function Text({ children, muted, small, bold, className: extraClassName, role }: TextProps) {
+  let baseClass = 'text-body';
   if (muted) baseClass += ' text-muted';
   if (small) baseClass += ' text-small';
-  if (bold) baseClass += ' font-bold';
+  if (bold) baseClass += ' text-bold';
 
   const fullClassName = extraClassName ? `${baseClass} ${extraClassName}` : baseClass;
 
-  return <p className={fullClassName}>{children}</p>;
+  return (
+    <p className={fullClassName} role={role}>
+      {children}
+    </p>
+  );
 }
