@@ -11,7 +11,7 @@ interface TextProps {
   small?: boolean;
   bold?: boolean;
   className?: string;
-  role?: 'alert';
+  role?: 'alert' | 'status';
 }
 
 export function Text({ children, muted, small, bold, className: extraClassName, role }: TextProps) {

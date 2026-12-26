@@ -37,10 +37,16 @@ export function Columns({
 interface ColumnProps {
   children: ComponentChildren;
   className?: string;
+  /** Keeps the children mounted, and their state with them. */
+  hidden?: boolean;
 }
 
-export function Column({ children, className: extraClassName }: ColumnProps) {
+export function Column({ children, className: extraClassName, hidden }: ColumnProps) {
   const baseClassName = 'column-flex';
   const fullClassName = extraClassName ? `${baseClassName} ${extraClassName}` : baseClassName;
-  return <div className={fullClassName}>{children}</div>;
+  return (
+    <div className={fullClassName} hidden={hidden}>
+      {children}
+    </div>
+  );
 }

@@ -10,6 +10,7 @@ import { Columns, Column } from '../components/ui/Columns';
 import { Tabs } from '../components/ui/Tabs';
 import { Popover } from '../components/ui/Popover';
 import { ToggleGroup } from '../components/ui/ToggleGroup';
+import { RemovableChip } from '../components/ui/RemovableChip';
 import { Heading } from '../components/ui/Heading';
 import { Text } from '../components/ui/Text';
 import { Row } from '../components/ui/Row';
@@ -66,6 +67,14 @@ export function DesignElements() {
                 label="Example"
                 onValueChange={setChips}
               />
+            </Card>
+          </Column>
+          <Column>
+            <Card title="Removable Chip">
+              <Row>
+                <RemovableChip label="bug" value="bug" onRemove={() => {}} />
+                <RemovableChip label="REVIEW" value="review" onRemove={() => {}} />
+              </Row>
             </Card>
           </Column>
           <Column>

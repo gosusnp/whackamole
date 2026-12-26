@@ -3,14 +3,17 @@
  * SPDX-License-Identifier: MIT
  */
 
+import type { Ref } from 'preact';
+
 interface InputProps {
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
-  type?: 'text' | 'number' | 'email' | 'password';
+  type?: 'text' | 'number' | 'email' | 'password' | 'search';
   autoFocus?: boolean;
   className?: string;
   'aria-label'?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 export function Input({
@@ -21,12 +24,14 @@ export function Input({
   autoFocus,
   className: extraClassName,
   'aria-label': ariaLabel,
+  inputRef,
 }: InputProps) {
   const baseClassName = 'input-base';
   const fullClassName = extraClassName ? `${baseClassName} ${extraClassName}` : baseClassName;
 
   return (
     <input
+      ref={inputRef}
       type={type}
       className={fullClassName}
       value={value}

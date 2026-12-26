@@ -31,6 +31,9 @@ interface TaskItemProps {
   /** Unset for a task without findings. */
   findingSummary?: FindingSummary;
   findingRevision?: number;
+  /** Filtered out of the list: a hidden card has no size to measure. */
+  hidden?: boolean;
+  onEditingChange?: (taskId: number, editing: boolean) => void;
 }
 
 export const TaskItem = memo(function TaskItem({
@@ -38,6 +41,8 @@ export const TaskItem = memo(function TaskItem({
   onUpdate,
   findingSummary,
   findingRevision = 0,
+  hidden,
+  onEditingChange,
 }: TaskItemProps) {
   const [isEditing, setIsEditing] = useState(false);
   const { startDeletion, cancelDeletion, getDeletion, getFailure } = useDeletion();
@@ -60,11 +65,17 @@ export const TaskItem = memo(function TaskItem({
   const findingsView = useFindingsView();
 
   useEffect(() => {
-    if (descriptionRef.current && !isEditing) {
+    if (descriptionRef.current && !isEditing && !hidden) {
       const { scrollHeight, clientHeight } = descriptionRef.current;
       setHasOverflow(scrollHeight > clientHeight);
     }
-  }, [task.description, isEditing, isExpanded, showTabs, onFindings]);
+  }, [task.description, isEditing, isExpanded, showTabs, onFindings, hidden]);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    onEditingChange?.(task.id, true);
+    return () => onEditingChange?.(task.id, false);
+  }, [isEditing, task.id, onEditingChange]);
 
   const handleSave = async () => {
     if (description === (task.description || '') && name === task.name) {

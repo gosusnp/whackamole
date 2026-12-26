@@ -155,6 +155,31 @@
   .chip[aria-disabled="true"] { @apply cursor-not-allowed; }
   .chip[aria-pressed="true"] { @apply bg-brand-primary/10 text-brand-primary border-brand-primary/40; }
 
+  /* Task filters */
+  .filter-trigger { @apply flex shrink-0 items-center gap-1; }
+  .filter-panel { @apply w-[min(36rem,calc(100vw-2rem))] p-1; }
+  .active-filters { @apply flex items-start gap-2; }
+  .active-filters-clear { @apply ml-auto shrink-0; }
+  .removable-chips { @apply flex flex-wrap gap-1; }
+  .removable-chip {
+    @apply flex items-center gap-1 rounded border px-2 py-1 text-xs font-bold uppercase tracking-tight;
+    color: var(--chip-color);
+    border-color: color-mix(in srgb, var(--chip-color) 30%, transparent);
+    background-color: color-mix(in srgb, var(--chip-color) 10%, transparent);
+  }
+  .removable-chip:hover { background-color: color-mix(in srgb, var(--chip-color) 20%, transparent); }
+  .removable-chip[data-value="feat"] { --chip-color: var(--type-feat); }
+  .removable-chip[data-value="bug"] { --chip-color: var(--type-bug); }
+  .removable-chip[data-value="refactor"] { --chip-color: var(--type-refactor); }
+  .removable-chip[data-value="docs"] { --chip-color: var(--type-docs); }
+  .removable-chip[data-value="chore"] { --chip-color: var(--type-chore); }
+  .removable-chip[data-value="notStarted"] { --chip-color: var(--status-not-started); }
+  .removable-chip[data-value="inProgress"] { --chip-color: var(--status-in-progress); }
+  .removable-chip[data-value="review"] { --chip-color: var(--status-review); }
+  .removable-chip[data-value="blocked"] { --chip-color: var(--status-blocked); }
+  .removable-chip[data-value="completed"] { --chip-color: var(--status-completed); }
+  .removable-chip[data-value="closed"] { --chip-color: var(--status-closed); }
+
   /* Agent commands: every entry has the same columns */
   .command-list { @apply flex flex-col gap-3; }
   .command-entry { @apply flex flex-col gap-2 rounded border border-border-base p-3; }

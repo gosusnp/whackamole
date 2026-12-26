@@ -10,6 +10,7 @@ import { Row } from './ui/Row';
 import { Heading } from './ui/Heading';
 import { Button } from './ui/Button';
 import { TaskItem } from './TaskItem';
+import { TaskFilters, NO_FILTER, isFiltering, matchesFilter } from './TaskFilters';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { CleanupTasksDialog } from './CleanupTasksDialog';
 import { AgentCommandsDialog } from './AgentCommandsDialog';
@@ -29,11 +30,13 @@ interface TaskListProps {
 export function TaskList({ projectId, projectName, taskEvents, findingEvents }: TaskListProps) {
   const findings = useFindingSummaries(projectId, findingEvents);
   const [fetchedTasks, setTasks] = useState<Task[]>([]);
-  const { deletedIds, commitProject } = useDeletion();
+  const { deletedIds, commitProject, getDeletion, getFailure } = useDeletion();
   const tasks = fetchedTasks.filter((t) => !deletedIds.has(t.id));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<number>>(new Set());
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [editingIds, setEditingIds] = useState<Set<number>>(new Set());
 
   // Use a ref to track the current tasks list without making it a dependency of effects
   const tasksRef = useRef<Task[]>(tasks);
@@ -110,6 +113,12 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
     }
   }, [taskEvents, projectId]);
 
+  // The controls go with the last task, so nothing could clear a filter left on.
+  const isEmpty = tasks.length === 0;
+  useEffect(() => {
+    if (isEmpty) setFilter(NO_FILTER);
+  }, [isEmpty]);
+
   // Leaving the project's tab confirms its pending deletions.
   useEffect(() => () => commitProject(projectId), [projectId, commitProject]);
 
@@ -117,6 +126,15 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
     setTasks((prevTasks) =>
       prevTasks.map((task) => (task.id === taskId ? { ...task, ...updates } : task)),
     );
+  }, []);
+
+  const handleEditingChange = useCallback((taskId: number, editing: boolean) => {
+    setEditingIds((prev) => {
+      const next = new Set(prev);
+      if (editing) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
   }, []);
 
   const handleTaskCreated = () => {
@@ -136,12 +154,28 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
 
   const hasDoneTasks = tasks.some((t) => t.status === 'completed' || t.status === 'closed');
 
+  const filtering = tasks.length > 0 && isFiltering(filter);
+  // A card stays whatever the filter while it holds something not to lose sight of:
+  // a draft, an undo or a failure.
+  const shownIds = new Set(
+    tasks
+      .filter(
+        (t) =>
+          matchesFilter(t, filter) ||
+          editingIds.has(t.id) ||
+          getDeletion(t.id) ||
+          getFailure(t.id) !== undefined,
+      )
+      .map((t) => t.id),
+  );
+  const count = filtering ? `${shownIds.size} of ${tasks.length}` : `${tasks.length}`;
+
   return (
     <Columns vertical gap={6}>
       <Row justify="between" items="center">
         <Row items="center" gap={4} fullWidth={false}>
           <Heading level={2} noMargin>
-            Tasks ({tasks.length})
+            Tasks ({count})
           </Heading>
           {newCount > 0 && (
             <Button variant="ghost" onClick={() => fetchTasks()} className="btn-link">
@@ -163,15 +197,25 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
         </Row>
       </Row>
 
+      {tasks.length > 0 && <TaskFilters filter={filter} onChange={setFilter} />}
+      {/* Always present, so that screen readers hear it change. */}
+      <Text role="status" className="visually-hidden">
+        {filtering ? `${count} tasks shown` : ''}
+      </Text>
+
+      {tasks.length > 0 && shownIds.size === 0 && <Text muted>No matching tasks.</Text>}
+
       {tasks.length === 0 ? (
         <Text muted>No tasks found.</Text>
       ) : (
         <Columns vertical gap={4}>
           {tasks.map((task) => (
-            <Column key={task.id}>
+            <Column key={task.id} hidden={!shownIds.has(task.id)}>
               <TaskItem
                 task={task}
                 onUpdate={handleUpdate}
+                hidden={!shownIds.has(task.id)}
+                onEditingChange={handleEditingChange}
                 findingSummary={findings.summaries?.get(task.id)}
                 findingRevision={findings.revisions[task.id] ?? 0}
               />

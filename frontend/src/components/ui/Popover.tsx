@@ -13,6 +13,8 @@ interface PopoverProps {
   align?: 'start' | 'center' | 'end';
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Names the panel for screen readers. */
+  label?: string;
 }
 
 export function Popover({
@@ -22,12 +24,19 @@ export function Popover({
   align = 'center',
   open,
   onOpenChange,
+  label,
 }: PopoverProps) {
   return (
     <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal>
-        <RadixPopover.Content className="popover-content" side={side} align={align} sideOffset={5}>
+        <RadixPopover.Content
+          className="popover-content"
+          side={side}
+          align={align}
+          sideOffset={5}
+          aria-label={label}
+        >
           {children}
           <RadixPopover.Arrow className="popover-arrow" />
         </RadixPopover.Content>
