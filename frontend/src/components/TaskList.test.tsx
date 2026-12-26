@@ -432,6 +432,40 @@ describe('TaskList', () => {
 
       await waitFor(() => expect(screen.getByText('Renamed')).toBeInTheDocument());
     });
+
+    it('stops announcing a new task once it is listed or deleted', async () => {
+      const added = { ...mockTasks[0], id: 98, name: 'Added' };
+      mockFetch.mockImplementation((url: string) =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(url === '/api/tasks/98' ? added : mockTasks),
+        }),
+      );
+      const { rerender } = renderTaskList({ projectId: 1, taskEvents: [] });
+      await waitFor(() => screen.getByText('First task'));
+      const poll = (...changes: [number, string][]) =>
+        rerender(
+          <DeletionProvider>
+            <TaskList
+              projectId={1}
+              taskEvents={changes.map(([taskId, operation]) => ({
+                projectId: 1,
+                taskId,
+                operation,
+              }))}
+            />
+          </DeletionProvider>,
+        );
+
+      poll([98, 'create'], [99, 'create']);
+      await waitFor(() => screen.getByText(/2 new tasks available/i));
+
+      poll([98, 'update']);
+      await waitFor(() => screen.getByText(/1 new task available/i));
+
+      poll([99, 'delete']);
+      await waitFor(() => expect(screen.queryByText(/new task/i)).toBeNull());
+    });
   });
 
   it('deletes pending tasks at once when the list is left', async () => {

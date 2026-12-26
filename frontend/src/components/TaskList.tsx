@@ -97,6 +97,11 @@ export function TaskList({ projectId, projectName, taskEvents }: TaskListProps) 
         }
       } else if (operation === 'delete') {
         setTasks((prev) => prev.filter((t) => t.id !== taskId));
+        setPendingTaskIds((prev) => {
+          const next = new Set(prev);
+          next.delete(taskId);
+          return next;
+        });
       }
     }
   }, [taskEvents, projectId]);
@@ -118,6 +123,10 @@ export function TaskList({ projectId, projectName, taskEvents }: TaskListProps) 
     fetchTasks();
   };
 
+  // A creation can be reported for a task already listed: the history replays the
+  // last hour, in any order with the list loading.
+  const newCount = [...pendingTaskIds].filter((id) => !tasks.some((t) => t.id === id)).length;
+
   if (loading) return <Text muted>Loading tasks...</Text>;
   if (error) return <Text muted>{error}</Text>;
 
@@ -130,9 +139,9 @@ export function TaskList({ projectId, projectName, taskEvents }: TaskListProps) 
           <Heading level={2} noMargin>
             Tasks ({tasks.length})
           </Heading>
-          {pendingTaskIds.size > 0 && (
+          {newCount > 0 && (
             <Button variant="ghost" onClick={() => fetchTasks()} className="btn-link">
-              {pendingTaskIds.size} new task{pendingTaskIds.size > 1 ? 's' : ''} available. Refresh?
+              {newCount} new task{newCount > 1 ? 's' : ''} available. Refresh?
             </Button>
           )}
         </Row>
