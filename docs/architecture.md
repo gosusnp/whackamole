@@ -39,6 +39,8 @@ The UI has no authentication. What keeps others out ([`ui_server.go`](../interna
 - unknown `Host` headers are refused (DNS rebinding)
 - cross-origin writes are refused. `GET` routes are not checked, so they must not change state.
 
+Agents write text the UI shows, so showing it must not send anything out: images are neither rendered nor allowed by the Content-Security-Policy, and DNS prefetching of links is off.
+
 ## Configuration
 
 | Where | Holds |

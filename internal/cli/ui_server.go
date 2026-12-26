@@ -19,7 +19,8 @@ import (
 var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
 
 // secureUIHandler refuses requests for unknown hosts (DNS rebinding) and
-// cross-origin writes, and forbids framing the UI.
+// cross-origin writes, forbids framing the UI, and limits what the page can
+// make the browser fetch.
 // GET, HEAD and OPTIONS are not checked for origin, so those routes must not
 // change state.
 func secureUIHandler(next http.Handler, port int, allowedHosts []string) http.Handler {
@@ -35,7 +36,9 @@ func secureUIHandler(next http.Handler, port int, allowedHosts []string) http.Ha
 	hosts := slices.Concat(loopbackHosts, allowedHosts)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; img-src 'self'")
+		// Looking up a link's hostname before any click can carry data out.
+		w.Header().Set("X-DNS-Prefetch-Control", "off")
 		w.Header().Set("X-Frame-Options", "DENY")
 
 		name := hostName(r.Host)

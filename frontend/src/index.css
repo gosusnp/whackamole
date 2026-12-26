@@ -112,6 +112,8 @@
   .prose-content pre code { @apply bg-transparent border-none p-0; }
   .prose-content strong { @apply font-semibold; }
   .prose-content em { @apply italic; }
+  .prose-image-omitted { @apply text-text-muted italic; }
+  .prose-content a .prose-image-omitted { @apply text-inherit; }
 
   /* Buttons */
   .btn-base {

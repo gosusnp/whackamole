@@ -112,11 +112,12 @@ func TestUIWritesBehindProxy(t *testing.T) {
 	}
 }
 
-func TestUIFramingHeaders(t *testing.T) {
+func TestUISecurityHeaders(t *testing.T) {
 	handler := newSecurityTestHandler(t)
 	for _, host := range []string{"localhost", "example.com"} {
 		rec := doRequest(handler, "GET", host, "/", nil)
-		assert.Equal(t, "frame-ancestors 'none'", rec.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "frame-ancestors 'none'; img-src 'self'", rec.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "off", rec.Header().Get("X-DNS-Prefetch-Control"))
 		assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 	}
 }

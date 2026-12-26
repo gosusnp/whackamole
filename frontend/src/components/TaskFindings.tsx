@@ -28,7 +28,7 @@ const stateLabel = (f: Finding) => (needsUser(f) ? 'waiting on you' : (f.resolut
 const written = (label: string, text?: string) =>
   text ? (
     <Field label={label}>
-      <Markdown content={text} noImages />
+      <Markdown content={text} />
     </Field>
   ) : null;
 
