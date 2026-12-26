@@ -113,7 +113,6 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
     setNameError('');
   };
 
-  // Header: ID and Type at Top Left, Status at Top Right
   const cardHeader = (
     <Row justify="between">
       <Row gap={2}>
@@ -140,7 +139,6 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
       className={`${isDeleting ? 'card-destructive' : ''} ${isTerminal ? 'card-recession' : ''} card-type-container card-type-${task.type}`}
     >
       {' '}
-      {/* Deletion Overlay: Prominent centered Undo and Top-Flush Progress */}
       {isDeleting && deletionInfo && (
         <div className="card-deletion-overlay">
           <Text className="card-deletion-text">Task will be deleted</Text>
@@ -163,7 +161,6 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
         </div>
       )}
       <div className="flex flex-col gap-4">
-        {/* Name Row: Name + Edit/Delete Actions */}
         <Row justify="between" items="start" gap={4}>
           <div className="flex flex-1 flex-col gap-1">
             {isEditing ? (
@@ -229,7 +226,6 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate, onDelete }: Tas
           </div>
         </Row>
 
-        {/* Description Row */}
         <div>
           {isEditing ? (
             <TextArea

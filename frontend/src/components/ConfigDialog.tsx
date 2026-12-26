@@ -55,7 +55,6 @@ export function ConfigDialog() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Save both configs
       const res1 = await fetch('/api/configs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

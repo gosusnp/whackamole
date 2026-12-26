@@ -46,7 +46,6 @@ var configSetLocalCmd = &cobra.Command{
 		localViper.SetConfigFile(".whackamole.yaml")
 		localViper.SetConfigType("yaml")
 
-		// Read existing local config if it exists
 		if _, err := os.Stat(".whackamole.yaml"); err == nil {
 			if err := localViper.ReadInConfig(); err != nil {
 				return fmt.Errorf("error reading local config: %w", err)
@@ -141,7 +140,6 @@ var configWriteLocalMDsCmd = &cobra.Command{
 		}
 
 		template := config.Value
-		// Simple $PROJECT_KEY replacement
 		content := strings.ReplaceAll(template, "$PROJECT_KEY", projectKey)
 
 		files := []string{"CLAUDE.local.md", "GEMINI.local.md"}
@@ -178,7 +176,6 @@ func updateLocalMD(filename, content string) error {
 	endIdx := strings.Index(existingContent, endMarker)
 
 	if startIdx != -1 && endIdx != -1 && endIdx > startIdx {
-		// Replace existing section
 		updatedContent := existingContent[:startIdx] + newSection + existingContent[endIdx+len(endMarker):]
 		return os.WriteFile(filename, []byte(updatedContent), 0644)
 	}
@@ -193,7 +190,6 @@ func updateLocalMD(filename, content string) error {
 		return os.WriteFile(filename, []byte(updatedContent), 0644)
 	}
 
-	// Append to end
 	if !strings.HasSuffix(existingContent, "\n") {
 		existingContent += "\n"
 	}

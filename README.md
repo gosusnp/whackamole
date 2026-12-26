@@ -18,7 +18,7 @@
 ## 🔄 The AI-Human Loop
 
 1.  **Agent Proposes**: An AI agent (via MCP) analyzes your codebase and breaks a feature down into actionable tasks.
-2.  **Human Refines**: You use the **Web UI** to review descriptions, adjust priorities, or merge tasks.
+2.  **Human Refines**: You use the **Web UI** to review and edit tasks before work starts.
 3.  **Agent Executes**: The agent picks up the "Not Started" tasks one by one, moving them to "In Progress" and finally "Review" for your approval.
 
 ---
@@ -28,6 +28,7 @@
 - **Web UI**: a polished interface with dark mode support and a rich Markdown editor.
 - **Agent-Ready**: native **Model Context Protocol (MCP)** server for seamless integration with Claude, ChatGPT, and other MCP-compatible clients.
 - **CLI-First**: a fast Go binary (`whack`) for terminal-native workflows and automation.
+- **Agent Crews**: in Claude Code, the coding agent can bring in reviewing agents ([Agent Crews](#-agent-crews)).
 - **Zero-Config Persistence**: uses SQLite (CGO-free) and embedded migrations. No external database required.
 
 ---
@@ -66,6 +67,18 @@ The UI has no authentication, so it is only reachable from this machine, at `loc
 
 ---
 
+## 👥 Agent Crews
+
+In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions.
+
+```bash
+whack agent ls <taskId>               # who is on a task
+whack agent findings <taskId>         # what they found, and what waits on you
+whack agent release <taskId> <role>   # free a role held by a lost session
+```
+
+---
+
 ## 🧰 Project Commands
 
 List the commands agents should use to test and lint a project:
@@ -85,6 +98,16 @@ The web UI does the same under **Agent commands**, where you can also edit a com
 - **A command cannot start with `whack`**: agents are not to run it (see [Agent Configuration](#-agent-configuration)). `whack project command list` reports one already stored as not used.
 - **Commands run exactly as written**, so add each variant you need. Quotes, pipes, chaining and wildcards are not allowed: use a script or a make target.
 - **Changes apply to checkers started or woken afterwards.** Stop a running one (`claude agents` lists them) to take a command away from it.
+
+---
+
+## ⚙️ Instructions for Agents
+
+```bash
+whack config set mcp_instructions "..."    # added to what agents are told when they connect
+whack config set local_md_template '...'   # $PROJECT_KEY is replaced by the project key; keep the single quotes
+whack config write-local-mds               # writes it into CLAUDE.local.md and GEMINI.local.md here
+```
 
 ---
 
@@ -123,8 +146,9 @@ Other clients (Cursor, Continue, etc.) follow the same `command`/`args` pattern 
 
 ## 📖 Documentation
 
-- [Architecture Overview](docs/architecture.md) - How data validation and persistence work.
-- [Frontend Guide](docs/frontend.md) - Details on the Preact + Vite setup.
+- [Development](docs/development.md) - Setup, checks and layout for contributors.
+- [Architecture Overview](docs/architecture.md) - How the parts fit and why.
+- [Frontend Guide](docs/frontend.md) - Rules and setup for the web UI.
 
 ## 📄 License
 MIT

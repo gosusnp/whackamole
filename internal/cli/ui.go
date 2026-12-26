@@ -80,7 +80,6 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerHistoryHandlers(mux, historyStore)
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
 
-	// Static File Server
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 
 	return secureUIHandler(mux, port, allowedHosts), nil

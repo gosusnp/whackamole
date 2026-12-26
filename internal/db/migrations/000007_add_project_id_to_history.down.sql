@@ -1,10 +1,7 @@
 -- Copyright 2026 Jimmy Ma
 -- SPDX-License-Identifier: MIT
 
--- SQLite does not support dropping columns directly in older versions, 
--- but for simplicity and since it's a new migration, we just leave it or 
--- if we really want to drop it we need to recreate the table.
--- Given it's a project instruction to provide down migrations:
+-- Rebuilds the table without project_id, as older SQLite cannot drop columns.
 
 CREATE TABLE whack_history_dg_tmp (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

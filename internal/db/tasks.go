@@ -279,8 +279,7 @@ func (s *TaskStore) Delete(id types.TaskID) error {
 	var projectID int64
 	err = tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", id).Scan(&projectID)
 	if err != nil {
-		// If task doesn't exist, we might as well skip history or return error.
-		// Since Delete is supposed to be idempotent, we can check for ErrNoRows.
+		// Delete is idempotent: a missing task is not an error.
 		if err == sql.ErrNoRows {
 			return nil
 		}
@@ -348,7 +347,6 @@ func (s *TaskStore) DeleteCompleted(projectID types.ProjectID) error {
 		return nil
 	}
 
-	// Delete them and add to history
 	for _, id := range ids {
 		if _, err := tx.Exec("DELETE FROM tasks WHERE id = ?", id); err != nil {
 			return fmt.Errorf("failed to delete task %d: %w", id, err)

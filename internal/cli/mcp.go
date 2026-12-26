@@ -177,25 +177,21 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	projectStore := db.NewProjectStore(database, history)
 	sessionStore := db.NewSessionStore(database)
 
-	// List Tasks
 	s.AddTool(mcp.NewTool("list_tasks",
 		mcp.WithDescription("List tasks for a project"),
 		mcp.WithString("projectKey", mcp.Required(), mcp.Description("The Key of the project")),
 	), listTasksHandler(taskStore, projectStore))
 
-	// Show Project
 	s.AddTool(mcp.NewTool("show_project",
 		mcp.WithDescription("Show detailed information for a project"),
 		mcp.WithString("projectKey", mcp.Required(), mcp.Description("The Key of the project")),
 	), showProjectHandler(projectStore))
 
-	// Show Task
 	s.AddTool(mcp.NewTool("show_task",
 		mcp.WithDescription("Show detailed information for a task"),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 	), showTaskHandler(taskStore, sessionStore))
 
-	// Add Task
 	s.AddTool(mcp.NewTool("add_task",
 		mcp.WithDescription("Add a new task to a project"),
 		mcp.WithString("projectKey", mcp.Required(), mcp.Description("The Key of the project")),
@@ -205,7 +201,6 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithString("status", mcp.Description("The status of the task (notStarted, inProgress, review, blocked, completed, closed)")),
 	), addTaskHandler(taskStore, projectStore))
 
-	// Update Task
 	s.AddTool(mcp.NewTool("update_task",
 		mcp.WithDescription("Update an existing task"),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
@@ -215,7 +210,6 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		mcp.WithString("status", mcp.Description("The new status of the task (notStarted, inProgress, review, blocked, completed, closed)")),
 	), updateTaskHandler(taskStore))
 
-	// Remove Task
 	s.AddTool(mcp.NewTool("remove_task",
 		mcp.WithDescription("Remove a task"),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task to remove")),

@@ -1,74 +1,38 @@
-# Frontend Documentation
+# Frontend
 
-This document outlines the architecture, engineering standards, and component library for the `whackamole` frontend.
+Preact + TypeScript, built with Vite. Tailwind CSS v4, Radix UI (through `preact/compat`), preact-iso, Lucide icons.
 
-## Tech Stack
+## Rules
 
-- **Framework**: [Preact](https://preactjs.com/) (with TypeScript)
-- **Build Tool**: [Vite](https://vitejs.dev/)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
-- **UI Primitives**: [Radix UI](https://www.radix-ui.com/) (aliased via `preact/compat`)
-- **Routing**: [preact-iso](https://github.com/preactjs/preact-iso)
-- **Icons**: [Lucide Preact](https://lucide.dev/guide/packages/lucide-preact)
+1. **No inline styling.** Define semantic classes in `src/index.css` (`@theme`, `@layer components`).
+   - No: `className="flex p-4 bg-red-500"`
+   - Yes: `className="card-base"`
+2. **Reusable primitives** live in `src/components/ui` and stay generic. Import Preact types with `import type`.
+3. **Pages** (`src/pages/`) are composed only of those primitives. A new layout pattern becomes a primitive first.
 
-## Engineering Standards
+`/design-elements` demos the primitives.
 
-To maintain a clean and scalable codebase, we adhere to the following strict standards:
+### Adding a Primitive
 
-### 1. No Inline Styling
-All styling must reside in CSS files. We use Tailwind CSS v4's `@theme` and `@layer components` to define our design system. 
-- **Prohibited**: `className="flex p-4 bg-red-500"` (adhoc utility strings in JSX)
-- **Encouraged**: `className="card-base"` (semantic classes defined in `index.css`)
+1. Add its styles to `src/index.css` under `@layer components`.
+2. Create the component in `src/components/ui/`.
+3. Demo it in `src/pages/DesignElements.tsx`.
 
-### 2. Gold Standard Elements
-Reusable UI primitives are located in `src/components/ui`. These are the "Gold Standard" elements.
-- Components should be generic and highly reusable.
-- Components must use type-only imports for Preact types (e.g., `import type { ComponentChildren } from 'preact'`).
+## Behaviour to Know
 
-### 3. Page Composition
-Pages (`src/pages/`) must be composed **solely** of Gold Standard elements. 
-- No ad hoc HTML elements or inline CSS within pages.
-- If a new layout or container pattern is needed, it must first be promoted to a Gold Standard element in `src/components/ui`.
+- **Live updates:** `useHistoryPolling` polls the [change feed](architecture.md#change-feed), so changes made by the CLI or agents show up.
+- **Task deletion is deferred** so it can be undone. The pending state lives in `DeletionContext`, above the task cards, so it survives them remounting.
 
-## Component Library
+## Build
 
-All "Gold Standard" elements are demoed at the `/design-elements` route.
+`vite build` writes to `internal/cli/static`, which `ui.go` embeds in the binary. **The folder is gitignored but embedded, so Go builds and tests fail while it is missing**, as on a fresh checkout ([setup](development.md#setup) builds it).
 
-### Available Components
+## Development
 
-| Component | Description |
-| :--- | :--- |
-| `Card` | Flexible container with optional `title` and `footer`. |
-| `Columns` | Layout primitive for horizontal or vertical (`vertical` prop) stacking. |
-| `Column` | Child component for `Columns` to define flexible grid items. |
-| `Tabs` | Accessible tabbed interface powered by Radix UI. |
-| `ToggleGroup` | Pick one of a set, or several with `type="multiple"`, powered by Radix UI. |
-
-## CLI Integration
-
-The frontend is built into a set of static files and embedded into the Go binary.
-
-- **Build Output**: The `vite build` process is configured to output to `../internal/cli/static`.
-- **Embedding**: The `internal/cli/ui.go` file uses Go's `embed` package to include this directory:
-  ```go
-  //go:embed static
-  var staticFS embed.FS
-  ```
-- **Serving**: The `whack ui` command starts an HTTP server that serves these static files and provides a local API for data persistence.
-
-## Development Workflow
-
-### Running Locally
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-The dev server proxies `/api` to `http://127.0.0.1:8080`, so keep `./whack-dev ui` running on the default port alongside it. If 8080 is taken, run `./whack-dev ui -P 9000` and `WHACK_UI_PORT=9000 npm run dev`.
-
-### Adding a New Element
-1. Define the component's semantic styles in `src/index.css` under `@layer components`.
-2. Create the component file in `src/components/ui/`.
-3. Add a demonstration of the new element to `src/pages/DesignElements.tsx`.
-4. Update this documentation if the component introduces new architectural patterns.
+The dev server proxies `/api` to `http://127.0.0.1:8080`, so run `./whack-dev ui` alongside it. If 8080 is taken: `./whack-dev ui -P 9000` and `WHACK_UI_PORT=9000 npm run dev`.

@@ -69,7 +69,6 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
   useEffect(() => {
     if (taskUpdateEvent && taskUpdateEvent.projectId === projectId) {
       if (taskUpdateEvent.operation === 'update') {
-        // Update task in-place
         fetch(`/api/tasks/${taskUpdateEvent.taskId}`)
           .then((res) => (res.ok ? res.json() : null))
           .then((updatedTask) => {
@@ -83,7 +82,6 @@ export function TaskList({ projectId, projectName, taskUpdateEvent }: TaskListPr
           })
           .catch((err) => console.error('Error fetching updated task:', err));
       } else if (taskUpdateEvent.operation === 'create') {
-        // If task is not already in the list, mark it as pending
         if (!tasksRef.current.some((t) => t.id === taskUpdateEvent.taskId)) {
           setPendingTaskIds((prev) => {
             const next = new Set(prev);

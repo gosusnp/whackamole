@@ -54,7 +54,6 @@ export function ProjectDashboard() {
           setSelectedProjectId(selectId);
           localStorage.setItem('whack-last-project-id', selectId);
         } else if (projectList.length > 0) {
-          // If the currently selected project is gone, or nothing is selected, select the first one
           const currentExists = projectList.some((p) => String(p.id) === selectedProjectId);
           if (!currentExists || !selectedProjectId) {
             const firstId = String(projectList[0].id);
@@ -96,7 +95,6 @@ export function ProjectDashboard() {
 
   useHistoryPolling(selectedProjectId, handleTaskEvent, handleProjectEvent, handleNotification);
 
-  // Reset notifications for current project
   useEffect(() => {
     if (selectedProjectId) {
       setNotifications((prev) => {
@@ -108,7 +106,6 @@ export function ProjectDashboard() {
     }
   }, [selectedProjectId]);
 
-  // Initialize theme
   useEffect(() => {
     const savedTheme = localStorage.getItem('whack-theme') as 'light' | 'dark' | null;
     const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches

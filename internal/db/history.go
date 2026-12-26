@@ -34,9 +34,8 @@ func (s *HistoryStore) AddUpdateTx(tx *sql.Tx, objectType string, objectID int64
 	return nil
 }
 
-// GetUpdates fetches all records where created_at > since and performs a passive cleanup.
+// GetUpdates returns the records created after since, then purges old ones.
 func (s *HistoryStore) GetUpdates(since time.Time) ([]types.History, error) {
-	// Passive cleanup
 	defer s.cleanup()
 
 	query := "SELECT id, created_at, object_type, object_id, project_id, operation FROM whack_history WHERE created_at > ? ORDER BY created_at ASC"

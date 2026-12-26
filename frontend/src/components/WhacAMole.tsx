@@ -43,7 +43,6 @@ export function WhacAMole({ onGameOver }: WhacAMoleProps) {
   const moleRef = useRef<number | null>(null);
   const lastMoleClearRef = useRef<number | null>(null);
 
-  // Load leaderboard
   useEffect(() => {
     const saved = localStorage.getItem(LEADERBOARD_KEY);
     if (saved) {

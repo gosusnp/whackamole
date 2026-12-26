@@ -43,7 +43,6 @@ export const DeletionProgressBar = memo(function DeletionProgressBar({
     return subscribe((now) => {
       if (completedRef.current) return;
 
-      // Check if this task is still being deleted in the global context
       const isStillPending = !!getDeletionRef.current(taskId);
       if (!isStillPending) {
         return;

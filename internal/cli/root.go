@@ -13,7 +13,6 @@ import (
 
 var cfgFile string
 
-// rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "whack",
 	Short: "Squash bugs and hammer down tasks with agent-grade precision.",
@@ -21,8 +20,7 @@ var rootCmd = &cobra.Command{
 whack gives you the tools to track, manage, and complete these tasks with speed and reliability.`,
 }
 
-// Execute adds all child commands to the root command and sets flags appropriately.
-// This is called by main.main(). It only needs to happen once to the rootCmd.
+// Execute runs the CLI.
 func Execute() {
 	err := rootCmd.Execute()
 	if err != nil {
@@ -44,13 +42,11 @@ func init() {
 	rootCmd.PersistentFlags().StringP("project", "p", "", "default project key")
 }
 
-// initConfig reads in config file and ENV variables if set.
 func initConfig() {
 	_ = viper.BindPFlag("database", rootCmd.PersistentFlags().Lookup("database"))
 	_ = viper.BindPFlag("project", rootCmd.PersistentFlags().Lookup("project"))
 
 	if cfgFile != "" {
-		// Use config file from the flag.
 		viper.SetConfigFile(cfgFile)
 		_ = viper.ReadInConfig()
 	} else {

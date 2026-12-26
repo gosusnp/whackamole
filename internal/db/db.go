@@ -26,7 +26,6 @@ var migrationsFS embed.FS
 // If the database does not exist, it will be created and migrated.
 // If the directory for the database does not exist, it will be created.
 func Open(path string) (*sql.DB, error) {
-	// Ensure the directory exists
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create database directory: %w", err)
