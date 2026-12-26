@@ -50,6 +50,15 @@ export function useHistoryPolling(
               } else {
                 onNotification(pid, update.objectId, update.operation);
               }
+            } else if (update.objectType === 'plan') {
+              // Fetches the task again. Only on screen: it raises no notification.
+              if (String(update.projectId) === selectedProjectId) {
+                taskEvents.push({
+                  projectId: update.projectId,
+                  taskId: update.objectId,
+                  operation: 'update',
+                });
+              }
             } else if (update.objectType === 'finding') {
               // Only of the project on screen: they raise no notification.
               if (String(update.projectId) === selectedProjectId) {

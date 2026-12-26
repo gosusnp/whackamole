@@ -30,6 +30,22 @@ export interface Task {
   description: string;
   type: TaskType;
   status: TaskStatus;
+  steps?: Step[];
+  agents?: TaskAgent[];
+}
+
+export interface Step {
+  number: number;
+  title: string;
+  status: 'todo' | 'doing' | 'done';
+}
+
+/** What a task's plan records about a checking role. */
+export interface TaskAgent {
+  role: Role;
+  /** Of the last consultation. */
+  topic?: string;
+  review?: 'expected' | 'asked' | 'done';
 }
 
 export type GlobalConfigKey = 'mcp_instructions' | 'local_md_template';

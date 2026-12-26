@@ -73,7 +73,7 @@ The UI has no authentication, so it is only reachable from this machine, at `loc
 
 ## 👥 Agent Crews
 
-In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions.
+In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions. In the web UI, a task's **Plan** tab shows the coding agent's steps, who it consulted and who is to review.
 
 Checkers ask you before doing anything not already allowed, and wait until you answer. To have them wait much less, set a project's checkers to Claude Code's `auto` mode, with this command or under **Crew settings** in the web UI:
 

@@ -58,6 +58,7 @@ var checkerTools = []string{
 	"mcp__whackamole__find_crew",
 	"mcp__whackamole__list_findings",
 	"mcp__whackamole__add_finding",
+	"mcp__whackamole__report_done",
 	"mcp__whackamole__update_finding",
 }
 
@@ -103,6 +104,7 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
 	}
 	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task",
+		"mcp__whackamole__set_steps", "mcp__whackamole__update_step",
 		"mcp__whackamole__close_task", "mcp__whackamole__remove_task", deniedWhack, deniedGitOutput)
 	for _, verb := range checkerDeniedGit {
 		deny = append(deny, gitRules(verb)...)
@@ -288,17 +290,20 @@ var backgrounded = regexp.MustCompile(`backgrounded · ([0-9a-f]{8})\b`)
 
 var ansiColour = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-func addCrewTools(s *server.MCPServer, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, caller callerSession) {
+func addCrewTools(s *server.MCPServer, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, plans *db.PlanStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("open_crew",
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
 			"or starts a background one if there is none or claude no longer lists it. "+
 			"Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
-	), openCrewHandler(store, projects, commands, caller))
+		mcp.WithString("purpose", mcp.Required(), mcp.Description("advice (on a plan) or review (of the work)")),
+		mcp.WithString("topic", mcp.Description(fmt.Sprintf(
+			"Required for advice: what you are consulting about, shown to the user, in one line of at most %d characters", db.MaxPlanLine))),
+	), openCrewHandler(store, projects, commands, plans, caller))
 }
 
-func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
+func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, plans *db.PlanStore, caller callerSession) server.ToolHandlerFunc {
 	// Parallel calls would each see no session and start one.
 	var mu sync.Mutex
 
@@ -308,6 +313,11 @@ func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		requested, err := request.RequireStringSlice("roles")
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+
+		purpose, topic, err := db.CheckConsultation(request.GetString("purpose", ""), request.GetString("topic", ""))
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -324,7 +334,7 @@ func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands
 		var lines []string
 		var sessions sessionList
 		for i, role := range roles {
-			line, err := openRole(ctx, store, projects, commands, &sessions, caller, id, role)
+			line, reached, err := openRole(ctx, store, projects, commands, &sessions, caller, id, role)
 			if err != nil {
 				// Keep the lines of the roles already handled: they are running.
 				lines = append(lines, fmt.Sprintf("%s: %v", role, err))
@@ -332,6 +342,12 @@ func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands
 					lines = append(lines, "not tried: "+types.JoinRoles(rest))
 				}
 				return mcp.NewToolResultError(strings.Join(lines, "\n")), nil
+			}
+			if reached {
+				// The role is running: failing to record it must not say otherwise.
+				if err := plans.RecordOpened(id, caller.id, role, purpose, topic); err != nil {
+					line += fmt.Sprintf(" (not shown in the task's plan: %v)", err)
+				}
 			}
 			lines = append(lines, fmt.Sprintf("%s: %s", role, line))
 		}
@@ -341,10 +357,11 @@ func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands
 }
 
 // openRole makes sure one session is running for role, and says how to reach it.
-func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
+// reached is false if that session cannot act under the role.
+func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (line string, reached bool, err error) {
 	crew, err := store.List(taskID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var registered, coder *types.Session
 	for i := range crew {
@@ -357,16 +374,16 @@ func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectS
 	}
 	name, err := store.Name(taskID, role)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	if registered != nil {
 		s, err := sessions.running(ctx, byID(registered.SessionID))
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if s != nil {
-			return fmt.Sprintf("already running, message %q", s.Name), nil
+			return fmt.Sprintf("already running, message %q", s.Name), true, nil
 		}
 	}
 
@@ -374,24 +391,25 @@ func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectS
 	// or its ID changed. Starting or waking another would duplicate it.
 	s, err := sessions.running(ctx, byName(name))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if s != nil {
 		if registered != nil {
 			return fmt.Sprintf("%q is running but is not the registered session, so it cannot write findings. "+
-				"Ask the user to run `whack agent release %d %s`, then have it register.", s.Name, taskID, role), nil
+				"Ask the user to run `whack agent release %d %s`, then have it register.", s.Name, taskID, role), false, nil
 		}
-		return fmt.Sprintf("already running but not registered yet, message %q", s.Name), nil
+		return fmt.Sprintf("already running but not registered yet, message %q", s.Name), true, nil
 	}
 
 	var gone *types.Session
 	if registered != nil {
 		old, err := sessions.find(ctx, byID(registered.SessionID))
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if old != nil {
-			return wakeRole(ctx, store, projects, commands, sessions, *registered, *old)
+			woken, err := wakeRole(ctx, store, projects, commands, sessions, *registered, *old)
+			return woken, err == nil, err
 		}
 		gone = registered
 	}
@@ -399,7 +417,7 @@ func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectS
 	// The coder's session may not have the registered name.
 	self, err := sessions.running(ctx, byID(caller.id))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	coderName := coder.SessionName
 	if self != nil && self.Name != "" {
@@ -408,35 +426,35 @@ func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectS
 
 	brief, err := briefPrompt(briefData{Role: role, TaskID: taskID, CoderName: coderName})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	flags, note, err := roleFlags(ctx, projects, commands, taskID, role, caller.cwd)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	// Freed before the start, as the new session registers itself at once.
 	var replaced, freed string
 	if gone != nil {
 		if err := store.ReleaseHolder(taskID, role, gone.SessionID); err != nil {
-			return "", err
+			return "", false, err
 		}
 		replaced = " It replaces a session claude no longer lists: it has none of that conversation, and now owns the role's findings."
 		freed = " (the role is now free: claude no longer lists the session that held it)"
 	}
 	args := append([]string{"--bg", "-n", name}, flags...)
 	if _, err := runClaude(ctx, caller.cwd, append(args, brief)...); err != nil {
-		return "", fmt.Errorf("%w%s", err, freed)
+		return "", false, fmt.Errorf("%w%s", err, freed)
 	}
 	s, err = sessions.await(ctx, byName(name))
 	if err != nil {
-		return "", fmt.Errorf("%w%s", err, freed)
+		return "", false, fmt.Errorf("%w%s", err, freed)
 	}
 	// Register it now, so that it is woken rather than duplicated even if it
 	// stops before registering itself.
 	if _, err := store.Register(taskID, role, s.SessionID, caller.cwd); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + replaced + note, nil
+	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + replaced + note, true, nil
 }
 
 // wakeRole continues the stopped session old, which holds registered. Given

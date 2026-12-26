@@ -29,7 +29,7 @@ The CLI, the UI and one `whack mcp` per agent are separate processes sharing one
 
 ## Change Feed
 
-Task, project and finding writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new write of these must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
+Task, project, finding and plan writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new write of these must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
 
 ## Web UI
 
@@ -54,13 +54,14 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 
 - **Roles:** each session registers for one role on a task. A held role cannot be taken over. The user can release it, and `open_crew` moves a checker's role to the session that continues or replaces it.
 - **Waking:** `claude --resume` with flags continues a stopped session in a copy under a new ID. `open_crew` passes them anyway, as without them the checker keeps the permissions it started with.
+- **Plan:** the coder's steps, and who was consulted or is to review, for the user to follow. `open_crew` and the reviewers record the agents' part. It gates nothing, and "done" is the agent's own claim.
 - **Findings:** review results, stored per task. `FindingStore` decides who may change what. Unclosed findings block deleting or cleaning up their task, but deleting the project removes them.
 - **Prompts:** the rules agents follow are in [`internal/cli/prompts/`](../internal/cli/prompts/), each rule in one file only.
 - **Project commands:** one lookup gives both the commands an agent is told about and the ones a checker may run unprompted, so they cannot drift. A running session may learn of a new command before it is permitted to run it: permissions are set only when a session is started or woken.
 
 ### Trust Model
 
-`whack` starts checkers in permission mode `default`, or `auto` if the user sets their project to it, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools, and web search for `security`, are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, the `whack` CLI and common git subcommands that change files or history, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
+`whack` starts checkers in permission mode `default`, or `auto` if the user sets their project to it, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools (including `report_done`), and web search for `security`, are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, setting steps, the `whack` CLI and common git subcommands that change files or history, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
 
 Agents finish a task only with `close_task`, because clearing finished tasks deletes them for good. It and `remove_task` carry `anthropic/requiresUserInteraction`, so that Claude Code asks the user on every call, without a settings rule to install.
 

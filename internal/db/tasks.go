@@ -86,7 +86,11 @@ func (s *TaskStore) Get(id types.TaskID) (*types.Task, error) {
 		}
 		return nil, fmt.Errorf("failed to get task: %w", err)
 	}
-	return &t, nil
+	tasks := []types.Task{t}
+	if err := loadPlans(s.db, tasks, "task_id = ?", id); err != nil {
+		return nil, err
+	}
+	return &tasks[0], nil
 }
 
 func (s *TaskStore) ListByProject(projectID types.ProjectID, includeAll bool) ([]types.Task, error) {
@@ -117,6 +121,11 @@ func (s *TaskStore) ListByProject(projectID types.ProjectID, includeAll bool) ([
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error during row iteration: %w", err)
+	}
+	rows.Close() // the one connection is needed for the plans
+
+	if err := loadPlans(s.db, tasks, "task_id IN (SELECT id FROM tasks WHERE project_id = ?)", projectID); err != nil {
+		return nil, err
 	}
 
 	return tasks, nil

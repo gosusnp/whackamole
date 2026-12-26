@@ -17,6 +17,7 @@ import { TaskStatusBadge } from './TaskStatusBadge';
 import { TaskTypeBadge } from './TaskTypeBadge';
 import { DeletionProgressBar } from './DeletionProgressBar';
 import { TaskFindings } from './TaskFindings';
+import { TaskPlan } from './TaskPlan';
 import { Tabs } from './ui/Tabs';
 import { useTaskFindings } from '../hooks/useTaskFindings';
 import { useFindingsView } from '../hooks/useFindingsView';
@@ -58,10 +59,19 @@ export const TaskItem = memo(function TaskItem({
   const [hasOverflow, setHasOverflow] = useState(false);
   const descriptionRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState('description');
+  const steps = task.steps ?? [];
+  const hasPlan = steps.length > 0 || !!task.agents?.length;
   // Not while editing, so that a draft cannot be tabbed away from.
-  const showTabs = !!findingSummary && !isEditing;
-  const onFindings = showTabs && tab === 'findings';
-  const taskFindings = useTaskFindings(task.id, findingRevision, onFindings);
+  const showTabs = (hasPlan || !!findingSummary) && !isEditing;
+  // The tab picked can go away, as when a plan is emptied.
+  const shownTab =
+    showTabs && ((tab === 'plan' && hasPlan) || (tab === 'findings' && findingSummary))
+      ? tab
+      : 'description';
+  const onDescription = shownTab === 'description';
+  // The plan counts the findings left by each reviewer.
+  const needsFindings = !!findingSummary && !onDescription;
+  const taskFindings = useTaskFindings(task.id, findingRevision, needsFindings);
   const findingsView = useFindingsView();
 
   useEffect(() => {
@@ -69,7 +79,7 @@ export const TaskItem = memo(function TaskItem({
       const { scrollHeight, clientHeight } = descriptionRef.current;
       setHasOverflow(scrollHeight > clientHeight);
     }
-  }, [task.description, isEditing, isExpanded, showTabs, onFindings, hidden]);
+  }, [task.description, isEditing, isExpanded, showTabs, shownTab, hidden]);
 
   useEffect(() => {
     if (!isEditing) return;
@@ -237,7 +247,7 @@ export const TaskItem = memo(function TaskItem({
               </>
             ) : (
               <>
-                {!onFindings && task.description && (hasOverflow || isExpanded) && (
+                {onDescription && task.description && (hasOverflow || isExpanded) && (
                   <Button
                     variant="ghost"
                     onClick={() => setIsExpanded(!isExpanded)}
@@ -273,20 +283,47 @@ export const TaskItem = memo(function TaskItem({
           <Tabs
             compact
             label={`Task #${task.id} views`}
-            value={tab}
+            value={shownTab}
             onValueChange={setTab}
             items={[
               { id: 'description', label: 'Description', content: descriptionView },
-              {
-                id: 'findings',
-                label: findingSummary.notClosed
-                  ? `Findings (${findingSummary.notClosed})`
-                  : 'Findings (all closed)',
-                extra: findingSummary.needsUser > 0 && (
-                  <span className="tabs-note">· {findingSummary.needsUser} waiting on you</span>
-                ),
-                content: <TaskFindings {...taskFindings} view={findingsView} />,
-              },
+              ...(hasPlan
+                ? [
+                    {
+                      id: 'plan',
+                      label: steps.length
+                        ? `Plan (${steps.filter((s) => s.status === 'done').length} of ${steps.length} ${
+                            steps.length === 1 ? 'step' : 'steps'
+                          })`
+                        : 'Plan',
+                      content: (
+                        <TaskPlan
+                          steps={task.steps}
+                          agents={task.agents}
+                          findings={findingSummary && taskFindings.findings}
+                          failed={taskFindings.failed}
+                          unclosed={findingSummary?.notClosed}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              ...(findingSummary
+                ? [
+                    {
+                      id: 'findings',
+                      label: findingSummary.notClosed
+                        ? `Findings (${findingSummary.notClosed})`
+                        : 'Findings (all closed)',
+                      extra: findingSummary.needsUser > 0 && (
+                        <span className="tabs-note">
+                          · {findingSummary.needsUser} waiting on you
+                        </span>
+                      ),
+                      content: <TaskFindings {...taskFindings} view={findingsView} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         ) : (

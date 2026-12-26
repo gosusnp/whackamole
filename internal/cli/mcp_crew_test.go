@@ -67,6 +67,7 @@ func TestOpenCrew(t *testing.T) {
 		sessions *db.SessionStore
 		commands *db.CommandStore
 		open     func(caller types.SessionID, roles ...any) (string, bool)
+		agents   func() []types.TaskAgent
 	}
 
 	setup := func(t *testing.T) fixture {
@@ -94,15 +95,20 @@ func TestOpenCrew(t *testing.T) {
 		handlers := map[types.SessionID]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){}
 		open := func(caller types.SessionID, roles ...any) (string, bool) {
 			if handlers[caller] == nil {
-				handlers[caller] = openCrewHandler(sessions, db.NewProjectStore(database, history), commands, callerSession{id: caller, cwd: dir})
+				handlers[caller] = openCrewHandler(sessions, db.NewProjectStore(database, history), commands, db.NewPlanStore(database, history), callerSession{id: caller, cwd: dir})
 			}
 			req := mcp.CallToolRequest{}
-			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles}
+			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles, "purpose": "review"}
 			result, err := handlers[caller](context.Background(), req)
 			require.NoError(t, err)
 			return result.Content[0].(mcp.TextContent).Text, result.IsError
 		}
-		return fixture{dir: dir, database: database, sessions: sessions, commands: commands, open: open}
+		agents := func() []types.TaskAgent {
+			task, err := db.NewTaskStore(database, history).Get(1)
+			require.NoError(t, err)
+			return task.Agents
+		}
+		return fixture{dir: dir, database: database, sessions: sessions, commands: commands, open: open, agents: agents}
 	}
 
 	list := func(t *testing.T, f fixture, file string, sessions ...claudeSession) {
@@ -123,6 +129,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, `started in the background, message "p1-1-reviewer"`)
+		assert.Equal(t, []types.TaskAgent{{Role: types.RoleReviewer, Review: types.ReviewAsked}}, f.agents())
 
 		calls := read(f, "calls")
 		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil)
@@ -142,6 +149,32 @@ func TestOpenCrew(t *testing.T) {
 		require.False(t, isError, text)
 		assert.Contains(t, text, "already running")
 		assert.Equal(t, calls, read(f, "calls"))
+	})
+
+	t.Run("records in the plan why a role was brought in", func(t *testing.T) {
+		f := setup(t)
+		list(t, f, "agents.json", coderSession, reviewer)
+		history := db.NewHistoryStore(f.database)
+		handler := openCrewHandler(f.sessions, db.NewProjectStore(f.database, history), f.commands,
+			db.NewPlanStore(f.database, history), callerSession{id: "coder-session", cwd: f.dir})
+		call := func(args map[string]any) (string, bool) {
+			req := mcp.CallToolRequest{}
+			args["taskId"], args["roles"] = float64(1), []any{"reviewer"}
+			req.Params.Arguments = args
+			result, err := handler(t.Context(), req)
+			require.NoError(t, err)
+			return result.Content[0].(mcp.TextContent).Text, result.IsError
+		}
+		// A call that does not say why starts nothing.
+		for _, args := range []map[string]any{{}, {"purpose": "advice"}, {"purpose": "advice", "topic": "a\nb"}} {
+			_, isError := call(args)
+			assert.True(t, isError, args)
+		}
+		assert.Empty(t, f.agents())
+
+		text, isError := call(map[string]any{"purpose": "advice", "topic": "data model"})
+		require.False(t, isError, text)
+		assert.Equal(t, []types.TaskAgent{{Role: types.RoleReviewer, Topic: "data model"}}, f.agents())
 	})
 
 	t.Run("allows the project's commands", func(t *testing.T) {
@@ -410,9 +443,13 @@ func TestOpenCrew(t *testing.T) {
 
 		_, err := f.sessions.Register(1, types.RoleReviewer, "old-session", f.dir)
 		require.NoError(t, err)
+		assert.Len(t, f.agents(), 1)
+		_, err = f.database.Exec("DELETE FROM task_agents")
+		require.NoError(t, err)
 		text, isError = f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Contains(t, text, "not the registered session")
+		assert.Empty(t, f.agents(), "a role that cannot act is not recorded")
 		assert.Empty(t, read(f, "calls"))
 	})
 
@@ -500,6 +537,7 @@ func TestCheckerSettings(t *testing.T) {
 			"mcp__whackamole__find_crew",
 			"mcp__whackamole__list_findings",
 			"mcp__whackamole__add_finding",
+			"mcp__whackamole__report_done",
 			"mcp__whackamole__update_finding",
 		}, allow)
 		require.Greater(t, len(deny), 5)
@@ -507,11 +545,13 @@ func TestCheckerSettings(t *testing.T) {
 			"Edit(/" + dir + "/**)",
 			"NotebookEdit",
 			"mcp__whackamole__update_task",
+			"mcp__whackamole__set_steps",
+			"mcp__whackamole__update_step",
 			"mcp__whackamole__close_task",
 			"mcp__whackamole__remove_task",
 			"Bash(whack *)",
 			"Bash(git * --output*)",
-		}, deny[:7])
+		}, deny[:9])
 
 		var want []string
 		for _, verb := range []string{
@@ -520,7 +560,7 @@ func TestCheckerSettings(t *testing.T) {
 		} {
 			want = append(want, "Bash(git "+verb+" *)", "Bash(git -* "+verb+")", "Bash(git -* "+verb+" *)")
 		}
-		assert.Equal(t, want, deny[7:])
+		assert.Equal(t, want, deny[9:])
 	})
 
 	t.Run("denies every worktree, from a subdirectory of one", func(t *testing.T) {

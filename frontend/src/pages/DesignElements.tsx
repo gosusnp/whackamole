@@ -8,6 +8,7 @@ import { TASK_TYPES, TASK_STATUSES, STATUS_LABELS } from '../types';
 import { Card } from '../components/ui/Card';
 import { Columns, Column } from '../components/ui/Columns';
 import { Tabs } from '../components/ui/Tabs';
+import { StepList } from '../components/ui/StepList';
 import { Popover } from '../components/ui/Popover';
 import { ToggleGroup } from '../components/ui/ToggleGroup';
 import { RemovableChip } from '../components/ui/RemovableChip';
@@ -190,6 +191,13 @@ export function DesignElements() {
           >
             <Field label="Label">A value under its label.</Field>
           </Disclosure>
+          <StepList
+            items={[
+              { id: 1, label: 'A finished step', state: 'done' },
+              { id: 2, label: 'The step under way', state: 'doing' },
+              { id: 3, label: 'A step still to do', state: 'todo' },
+            ]}
+          />
           <Tabs
             compact
             label="Compact example"

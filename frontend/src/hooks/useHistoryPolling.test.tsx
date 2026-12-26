@@ -229,4 +229,27 @@ describe('useHistoryPolling', () => {
     expect(onTaskEvents).not.toHaveBeenCalled();
     expect(onNotification).not.toHaveBeenCalled();
   });
+
+  it('reads a plan change on screen as a task update, with no notification', async () => {
+    const change = { id: 1, objectType: 'plan', objectId: 5, projectId: 1, operation: 'update' };
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
+    });
+
+    render(
+      <TestComponent
+        selectedProjectId="1"
+        onTaskEvents={onTaskEvents}
+        onProjectEvent={onProjectEvent}
+        onNotification={onNotification}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onTaskEvents).toHaveBeenCalledWith([{ projectId: 1, taskId: 5, operation: 'update' }]);
+    expect(onNotification).not.toHaveBeenCalled();
+  });
 });

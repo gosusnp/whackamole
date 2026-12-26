@@ -79,4 +79,7 @@ type Task struct {
 	Status      TaskStatus `json:"status"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
+
+	Steps  []Step      `json:"steps,omitempty"`
+	Agents []TaskAgent `json:"agents,omitempty"`
 }

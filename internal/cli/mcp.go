@@ -233,7 +233,9 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	addFindingTools(s, db.NewFindingStore(database, history), caller)
 	commands := db.NewCommandStore(database)
 	addSessionTools(s, sessionStore, commands, caller)
-	addCrewTools(s, sessionStore, projectStore, commands, caller)
+	plans := db.NewPlanStore(database, history)
+	addPlanTools(s, plans, caller)
+	addCrewTools(s, sessionStore, projectStore, commands, plans, caller)
 
 	return s, nil
 }
@@ -302,6 +304,7 @@ func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) fun
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		result += formatPlan(t)
 		if len(crew) > 0 {
 			result += "Crew:\n"
 			for _, c := range crew {
@@ -358,11 +361,16 @@ func updateTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallTo
 			}
 		}
 
-		if _, err := taskStore.PatchByAgent(tID, updates); err != nil {
+		t, err := taskStore.PatchByAgent(tID, updates)
+		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		return mcp.NewToolResultText(fmt.Sprintf("Task %d updated.", tID)), nil
+		result := fmt.Sprintf("Task %d updated.", tID)
+		if _, ok := updates["status"]; ok && t.Status == types.TaskStatusReview {
+			result += openStepsWarning(t)
+		}
+		return mcp.NewToolResultText(result), nil
 	}
 }
 
