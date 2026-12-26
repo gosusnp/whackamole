@@ -49,4 +49,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:
 - Docs cover design and reasons, and link to code for details.
 - One place per fact; link to it from elsewhere.
 - No inventories of files, components or tools: they go stale. A high-level map of where things live is fine.
-- A change to user-facing behaviour updates [README.md](../README.md).
+- [README.md](../README.md) describes the tool, its main features, and how to set it up and use it; it is not a changelog. Update it only when a change makes it wrong or adds a main feature, or when users need something the tool itself does not tell them. Leave out minor details, such as how the UI behaves.
