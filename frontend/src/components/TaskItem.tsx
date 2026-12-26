@@ -17,7 +17,7 @@ import { TaskStatusBadge } from './TaskStatusBadge';
 import { TaskTypeBadge } from './TaskTypeBadge';
 import { DeletionProgressBar } from './DeletionProgressBar';
 import { TaskFindings } from './TaskFindings';
-import { TaskPlan } from './TaskPlan';
+import { TaskPlan, planItems } from './TaskPlan';
 import { Tabs } from './ui/Tabs';
 import { useTaskFindings } from '../hooks/useTaskFindings';
 import { useFindingsView } from '../hooks/useFindingsView';
@@ -59,8 +59,7 @@ export const TaskItem = memo(function TaskItem({
   const [hasOverflow, setHasOverflow] = useState(false);
   const descriptionRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState('description');
-  const steps = task.steps ?? [];
-  const hasPlan = steps.length > 0 || !!task.agents?.length;
+  const hasPlan = !!task.steps?.length || !!task.agents?.length;
   // Not while editing, so that a draft cannot be tabbed away from.
   const showTabs = (hasPlan || !!findingSummary) && !isEditing;
   // The tab picked can go away, as when a plan is emptied.
@@ -69,9 +68,18 @@ export const TaskItem = memo(function TaskItem({
       ? tab
       : 'description';
   const onDescription = shownTab === 'description';
-  // The plan counts the findings left by each reviewer.
-  const needsFindings = !!findingSummary && !onDescription;
+  // The plan counts the findings left by each reviewer, in its tab label too.
+  const reviewOpen = !!findingSummary?.notClosed && !!task.agents?.some((a) => a.review === 'done');
+  const needsFindings = !!findingSummary && (!onDescription || reviewOpen);
   const taskFindings = useTaskFindings(task.id, findingRevision, needsFindings);
+  const plan = {
+    steps: task.steps,
+    agents: task.agents,
+    findings: findingSummary && taskFindings.findings,
+    failed: taskFindings.failed,
+    unclosed: findingSummary?.notClosed,
+  };
+  const { work } = planItems(plan);
   const findingsView = useFindingsView();
 
   useEffect(() => {
@@ -291,20 +299,12 @@ export const TaskItem = memo(function TaskItem({
                 ? [
                     {
                       id: 'plan',
-                      label: steps.length
-                        ? `Plan (${steps.filter((s) => s.status === 'done').length} of ${steps.length} ${
-                            steps.length === 1 ? 'step' : 'steps'
+                      label: work.length
+                        ? `Plan (${work.filter((w) => w.state === 'done').length} of ${work.length} ${
+                            work.length === 1 ? 'step' : 'steps'
                           })`
                         : 'Plan',
-                      content: (
-                        <TaskPlan
-                          steps={task.steps}
-                          agents={task.agents}
-                          findings={findingSummary && taskFindings.findings}
-                          failed={taskFindings.failed}
-                          unclosed={findingSummary?.notClosed}
-                        />
-                      ),
+                      content: <TaskPlan {...plan} />,
                     },
                   ]
                 : []),

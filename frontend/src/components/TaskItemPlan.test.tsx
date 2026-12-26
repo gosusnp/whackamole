@@ -47,16 +47,20 @@ describe('TaskItem plan', () => {
     expect(screen.queryByRole('tab')).toBeNull();
   });
 
-  it('shows the steps and the agents, with agent text as plain text', () => {
+  it('shows advice, steps and reviews in one list, with agent text as plain text', () => {
     render(item(planned));
     // Progress is readable without opening the tab.
-    expect(screen.getByRole('tab', { name: 'Plan (1 of 2 steps)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Plan (2 of 4 steps)' })).toBeTruthy();
     openPlan();
 
     const steps = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(steps.slice(0, 2)).toEqual(['done:Store', 'in progress:UI']);
-    expect(screen.getByText('Consulted: <b>data model</b>')).toBeTruthy();
-    expect(screen.getByText('Review: done')).toBeTruthy();
+    expect(steps).toEqual([
+      'note:Architecture advice: <b>data model</b>',
+      'done:Store',
+      'in progress:UI',
+      'done:Code review',
+      'to do:Architecture review',
+    ]);
   });
 
   it('counts the unclosed findings of a finished review', async () => {
@@ -74,7 +78,35 @@ describe('TaskItem plan', () => {
     render(item(planned, { taskId: 1, notClosed: 2, needsUser: 0 }));
     openPlan();
 
-    expect(await screen.findByText('Review: done, 1 unclosed finding')).toBeTruthy();
+    // Counted without opening the tab: the review is not done yet.
+    expect(await screen.findByRole('tab', { name: 'Plan (1 of 4 steps)' })).toBeTruthy();
+    expect(screen.getByText('Code review · 1 unclosed finding')).toBeTruthy();
+  });
+
+  it('finishes a review once nothing is unclosed, without refetching', async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: 'B1', owner: 'reviewer', state: 'fixed' }],
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { rerender } = render(item(planned, { taskId: 1, notClosed: 1, needsUser: 0 }));
+    expect(await screen.findByRole('tab', { name: 'Plan (1 of 4 steps)' })).toBeTruthy();
+    // The last finding is closed while the description is shown.
+    rerender(item(planned, { taskId: 1, notClosed: 0, needsUser: 0 }));
+    expect(screen.getByRole('tab', { name: 'Plan (2 of 4 steps)' })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a review that was asked for as in progress', () => {
+    render(item({ ...base, agents: [{ role: 'ux', review: 'asked' }] }));
+    openPlan();
+
+    expect(screen.getByRole('listitem').textContent).toBe('in progress:UX review');
+  });
+
+  it('does not count advice as a step', () => {
+    render(item({ ...base, agents: [{ role: 'ux', topic: 'wording' }] }));
+    expect(screen.getByRole('tab', { name: 'Plan' })).toBeTruthy();
   });
 
   it('says when a finished review cannot be checked against its findings', async () => {

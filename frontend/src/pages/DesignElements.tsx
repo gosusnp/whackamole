@@ -193,9 +193,11 @@ export function DesignElements() {
           </Disclosure>
           <StepList
             items={[
-              { id: 1, label: 'A finished step', state: 'done' },
-              { id: 2, label: 'The step under way', state: 'doing' },
-              { id: 3, label: 'A step still to do', state: 'todo' },
+              { id: 'note', label: 'Something noted along the way', state: 'note' },
+              { id: '1', label: 'A finished step', state: 'done' },
+              { id: '2', label: 'The step under way', state: 'doing' },
+              { id: '3', label: 'A step still to do', state: 'todo' },
+              { id: '4', label: 'A finished step with something open', state: 'attention' },
             ]}
           />
           <Tabs

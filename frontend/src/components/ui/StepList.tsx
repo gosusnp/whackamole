@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { Check, Circle, CircleDot } from 'lucide-preact';
+import { Check, Circle, CircleAlert, CircleDot, MessageSquare } from 'lucide-preact';
 
 export interface StepListItem {
-  id: number;
+  id: string;
   label: string;
-  state: 'todo' | 'doing' | 'done';
+  /** 'attention' is finished with something left open; a 'note' has no progress. */
+  state: 'todo' | 'doing' | 'done' | 'attention' | 'note';
 }
 
 // Each state has its own shape and words, so that none relies on colour.
@@ -16,6 +17,8 @@ const STATES = {
   todo: { Icon: Circle, words: 'to do' },
   doing: { Icon: CircleDot, words: 'in progress' },
   done: { Icon: Check, words: 'done' },
+  attention: { Icon: CircleAlert, words: 'needs attention' },
+  note: { Icon: MessageSquare, words: 'note' },
 };
 
 /** Steps in order, each with how far it is. Read-only. */

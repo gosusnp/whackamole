@@ -262,14 +262,13 @@
   .finding-nit { @apply border-l-type-chore; }
 
   .task-plan { @apply flex flex-col gap-3; }
-  .step-list, .agent-list { @apply flex list-none flex-col gap-1 p-0 m-0; }
+  .step-list { @apply flex list-none flex-col gap-1 p-0 m-0 text-sm; }
   .step { @apply flex items-start gap-2; }
   .step-icon { @apply mt-1 flex-shrink-0; }
   .step-label { @apply min-w-0 break-words; }
   .step-doing { @apply font-bold; }
-  .step-done { @apply text-text-muted; }
-  .agent-row { @apply flex items-start gap-2; }
-  .agent-status { @apply flex min-w-0 flex-col break-words; }
+  .step-done, .step-note { @apply text-text-muted; }
+  .step-attention .step-icon { color: var(--status-review); }
 
   /* Labelled value */
   .field-label { @apply text-xs font-bold uppercase tracking-wider text-text-muted; }
