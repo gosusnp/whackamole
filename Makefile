@@ -30,11 +30,14 @@ fmt-check:
 install: ui-build
 	go install -ldflags '$(LDFLAGS)' ./cmd/whack
 
+# Skip dependencies and the gitignored UI build output.
+LICENSE_IGNORE = -ignore "frontend/node_modules/**" -ignore "internal/cli/static/**"
+
 license-check:
-	go tool addlicense -check -l mit -c "Jimmy Ma" -s=only -ignore "frontend/node_modules/**" .
+	go tool addlicense -check -l mit -c "Jimmy Ma" -s=only $(LICENSE_IGNORE) .
 
 license-fix:
-	go tool addlicense -l mit -c "Jimmy Ma" -s=only -ignore "frontend/node_modules/**" .
+	go tool addlicense -l mit -c "Jimmy Ma" -s=only $(LICENSE_IGNORE) .
 
 lint:
 	go vet $$(go list ./... | grep -v '/frontend')
