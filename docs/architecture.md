@@ -60,7 +60,7 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 
 ### Trust Model
 
-`whack` starts checkers in permission mode `default`, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, the `whack` CLI and common git subcommands that change files or history, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
+`whack` starts checkers in permission mode `default`, or `auto` if the user sets their project to it, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools, and web search for `security`, are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, the `whack` CLI and common git subcommands that change files or history, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
 
 Agents finish a task only with `close_task`, because clearing finished tasks deletes them for good. It and `remove_task` carry `anthropic/requiresUserInteraction`, so that Claude Code asks the user on every call, without a settings rule to install.
 
@@ -69,6 +69,7 @@ Agents finish a task only with `close_task`, because clearing finished tasks del
 - Other MCP clients may not ask before `close_task` or `remove_task`.
 - A full path, an alias or `bash -c` gets past the command rules.
 - Commands allowed by the user's or project's settings can still change files.
+- In `auto` mode a classifier judges what would have prompted, including commands that write files or reach the web UI. `auto` mode also approves edits in working directories without the classifier, so those you added outside this repository are likely editable unchecked.
 - Session IDs are left out of MCP results, so an agent is not handed what it needs to act under another's role. A shell can still get them.
 
-Project commands run unprompted and unsandboxed. So they are edited only through the CLI and web UI, never MCP, and are limited to characters that mean nothing to a shell or a permission rule.
+Project commands run unprompted and unsandboxed, and `auto` mode lifts prompts. So both are set only through the CLI and web UI, never MCP. Commands are also limited to characters that mean nothing to a shell or a permission rule.

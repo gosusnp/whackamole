@@ -30,4 +30,7 @@ type Project struct {
 	Name      string     `json:"name"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
+	// CheckerAutoMode starts the project's checkers in Claude Code's auto
+	// permission mode, which approves or blocks what would otherwise prompt.
+	CheckerAutoMode bool `json:"checkerAutoMode"`
 }

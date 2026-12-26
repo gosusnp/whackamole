@@ -25,7 +25,7 @@ vi.mock('./CreateTaskDialog', () => ({
   ),
 }));
 
-vi.mock('./AgentCommandsDialog', () => ({ AgentCommandsDialog: () => <div /> }));
+vi.mock('./CrewSettingsDialog', () => ({ CrewSettingsDialog: () => <div /> }));
 
 // Partially mock child components to allow TaskItem to be real in integration tests
 vi.mock('./TaskStatusBadge', () => ({ TaskStatusBadge: () => <div /> }));

@@ -67,13 +67,21 @@ whack ui             # opens at http://localhost:8080
 whack ui --port 9000 # use a different port
 ```
 
-The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access, including adding commands that agents run without a permission prompt. A proxy should pass the `Host` header through unchanged.
+The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access, including adding commands that agents run without a permission prompt and turning on [`auto` mode](#-agent-crews) for checkers. A proxy should pass the `Host` header through unchanged.
 
 ---
 
 ## 👥 Agent Crews
 
 In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions.
+
+Checkers ask you before doing anything not already allowed, and wait until you answer. To have them wait much less, set a project's checkers to Claude Code's `auto` mode, with this command or under **Crew settings** in the web UI:
+
+```bash
+whack project checker-mode myapp auto   # or default, to ask again
+```
+
+In `auto` mode, a classifier rather than you approves or blocks those actions. It can allow something you would have refused, such as a script that edits your files. Running checkers keep their mode until stopped and woken. Where `auto` mode is not available to you, checkers ask as before.
 
 ```bash
 whack agent ls <taskId>               # who is on a task
@@ -94,7 +102,7 @@ whack project command list myapp
 whack project command rm myapp 'make lint'
 ```
 
-The web UI does the same under **Agent commands**, where you can also edit a command and toggle its roles.
+The web UI does the same under **Crew settings**, where you can also edit a command and toggle its roles.
 
 - **Agents are told the commands** when they register on a task.
 - **Checkers run them without a permission prompt**, unsandboxed, with whatever code is in the checkout at the time. That code can do anything you can, including adding more commands. Add none that changes files, such as a formatter.

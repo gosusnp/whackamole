@@ -8,18 +8,20 @@ import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { ToggleGroup } from './ui/ToggleGroup';
+import { CheckerModeSetting } from './CheckerModeSetting';
 import { AgentCommandEntry, storedRoles, ROLE_ITEMS } from './AgentCommandEntry';
 import { Text } from './ui/Text';
+import { Heading } from './ui/Heading';
 import { Columns } from './ui/Columns';
 import { ROLES } from '../types';
 import type { ProjectCommand, Role } from '../types';
 
-interface AgentCommandsDialogProps {
+interface CrewSettingsDialogProps {
   projectId: number;
   projectName?: string;
 }
 
-export function AgentCommandsDialog({ projectId, projectName }: AgentCommandsDialogProps) {
+export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const [commands, setCommands] = useState<ProjectCommand[] | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -150,13 +152,17 @@ export function AgentCommandsDialog({ projectId, projectName }: AgentCommandsDia
 
   return (
     <Dialog
-      title={projectName ? `Agent commands: ${projectName}` : 'Agent commands'}
+      title={projectName ? `Crew settings: ${projectName}` : 'Crew settings'}
       open={open}
       onOpenChange={setOpen}
       wide
-      trigger={<Button variant="secondary">Agent commands</Button>}
+      trigger={<Button variant="secondary">Crew settings</Button>}
     >
       <Columns vertical gap={4}>
+        <CheckerModeSetting projectId={projectId} open={open} />
+        <Heading level={3} noMargin className="heading-section">
+          Commands
+        </Heading>
         <Text small muted>
           Choose which agents are told to use each command. Checkers, such as the reviewer, also run
           it without asking; the coder still follows its own permissions. Role changes save at once.

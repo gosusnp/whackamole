@@ -7,8 +7,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gosusnp/whackamole/internal/db"
@@ -92,7 +94,7 @@ func TestOpenCrew(t *testing.T) {
 		handlers := map[types.SessionID]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){}
 		open := func(caller types.SessionID, roles ...any) (string, bool) {
 			if handlers[caller] == nil {
-				handlers[caller] = openCrewHandler(sessions, commands, callerSession{id: caller, cwd: dir})
+				handlers[caller] = openCrewHandler(sessions, db.NewProjectStore(database, history), commands, callerSession{id: caller, cwd: dir})
 			}
 			req := mcp.CallToolRequest{}
 			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles}
@@ -123,7 +125,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, `started in the background, message "p1-1-reviewer"`)
 
 		calls := read(f, "calls")
-		settings, err := checkerSettings(t.Context(), f.dir, nil)
+		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil)
 		require.NoError(t, err)
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
@@ -195,6 +197,46 @@ func TestOpenCrew(t *testing.T) {
 		assert.True(t, isError)
 	})
 
+	setAuto := func(t *testing.T, f fixture, on bool) {
+		_, err := db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, on)
+		require.NoError(t, err)
+	}
+
+	t.Run("starts in auto mode if the project is set to", func(t *testing.T) {
+		f := setup(t)
+		setAuto(t, f, true)
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.Contains(t, text, "asked to run in auto mode")
+		assert.Contains(t, read(f, "calls"), "--permission-mode\nauto\n")
+	})
+
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprintf("wakes in the project's current mode, auto %v", on), func(t *testing.T) {
+			f := setup(t)
+			// Set the other way first: the mode at wake time is what counts.
+			setAuto(t, f, !on)
+			_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
+			require.NoError(t, err)
+			setAuto(t, f, on)
+			list(t, f, "agents.json", stopped)
+			list(t, f, "after.json", stopped, copied)
+
+			text, isError := f.open("coder-session", "reviewer")
+			require.False(t, isError, text)
+			mode := map[bool]string{true: "auto", false: "default"}[on]
+			assert.Contains(t, read(f, "calls"), "--permission-mode\n"+mode+"\n")
+			want := `reviewer: woken, message "p1-1-reviewer"`
+			if on {
+				want += ". It was asked to run in auto mode, as the project is set to."
+			}
+			assert.Equal(t, want, text)
+		})
+	}
+
 	// held registers reviewer-session as the reviewer, working in the returned folder.
 	held := func(t *testing.T, f fixture) string {
 		own := t.TempDir()
@@ -218,7 +260,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Equal(t, `reviewer: woken, message "p1-1-reviewer"`, text)
-		settings, err := checkerSettings(t.Context(), own, nil)
+		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--permission-mode\ndefault\n--settings\n"+settings+"\n", read(f, "calls"))
 		resolved, err := filepath.EvalSymlinks(own)
@@ -422,7 +464,7 @@ func TestOpenCrew(t *testing.T) {
 
 func TestCheckerSettings(t *testing.T) {
 	rules := func(t *testing.T, cwd string) (allow, deny []string) {
-		settings, err := checkerSettings(t.Context(), cwd, nil)
+		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil)
 		require.NoError(t, err)
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }
@@ -439,6 +481,15 @@ func TestCheckerSettings(t *testing.T) {
 		_, err := runGit(t.Context(), dir, args...)
 		require.NoError(t, err)
 	}
+
+	t.Run("pre-approves web search for security only", func(t *testing.T) {
+		for _, role := range types.CheckerRoles {
+			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil)
+			require.NoError(t, err)
+			assert.Equal(t, role == types.RoleSecurity, strings.Contains(settings, `"WebSearch"`), role)
+			assert.NotContains(t, settings, "WebFetch")
+		}
+	})
 
 	t.Run("outside a repository", func(t *testing.T) {
 		dir := tempDir(t)
@@ -459,7 +510,8 @@ func TestCheckerSettings(t *testing.T) {
 			"mcp__whackamole__close_task",
 			"mcp__whackamole__remove_task",
 			"Bash(whack *)",
-		}, deny[:6])
+			"Bash(git * --output*)",
+		}, deny[:7])
 
 		var want []string
 		for _, verb := range []string{
@@ -468,7 +520,7 @@ func TestCheckerSettings(t *testing.T) {
 		} {
 			want = append(want, "Bash(git "+verb+" *)", "Bash(git -* "+verb+")", "Bash(git -* "+verb+" *)")
 		}
-		assert.Equal(t, want, deny[6:])
+		assert.Equal(t, want, deny[7:])
 	})
 
 	t.Run("denies every worktree, from a subdirectory of one", func(t *testing.T) {

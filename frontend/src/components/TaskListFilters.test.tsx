@@ -11,7 +11,7 @@ import { DeletionProvider, DELETION_DURATION } from '../contexts/DeletionContext
 import type { Task, TaskEvent } from '../types';
 
 vi.mock('./CreateTaskDialog', () => ({ CreateTaskDialog: () => <div /> }));
-vi.mock('./AgentCommandsDialog', () => ({ AgentCommandsDialog: () => <div /> }));
+vi.mock('./CrewSettingsDialog', () => ({ CrewSettingsDialog: () => <div /> }));
 vi.mock('./CleanupTasksDialog', () => ({ CleanupTasksDialog: () => <div /> }));
 vi.mock('./TaskStatusBadge', () => ({ TaskStatusBadge: () => <div /> }));
 vi.mock('./TaskTypeBadge', () => ({ TaskTypeBadge: () => <div /> }));

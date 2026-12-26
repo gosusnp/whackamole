@@ -91,6 +91,8 @@
   .heading-level-1 { @apply text-3xl font-bold text-text-base tracking-tight; }
   .heading-level-2 { @apply text-xl font-semibold text-text-base; }
   .heading-level-3 { @apply text-lg font-bold text-text-base; }
+  /* A heading inside a dialog, smaller than its title */
+  .heading-section { @apply text-sm uppercase tracking-wider; }
   .heading-no-margin { @apply mb-0; }
   
   .text-body { @apply text-base leading-relaxed text-text-base; }
@@ -165,7 +167,7 @@
   }
   .removable-chip:hover { @apply bg-(--category-color)/20; }
 
-  /* Agent commands: every entry has the same columns */
+  /* Project commands: every entry has the same columns */
   .command-list { @apply flex flex-col gap-3; }
   .command-entry { @apply flex flex-col gap-2 rounded border border-border-base p-3; }
   .command-fields { @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[2fr_3fr_10rem]; }
@@ -277,6 +279,7 @@
     /* Invalid, so unused, without a category colour */
     --category-wash: color-mix(in srgb, var(--category-color) 5%, transparent);
   }
+  .toggle-group-item[aria-disabled="true"] { @apply cursor-not-allowed; }
   /* Not inherited from a card around the group */
   :where(.toggle-group-item) { --category-color: initial; }
   .toggle-group-item[data-state="off"]:hover {

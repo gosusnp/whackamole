@@ -10,7 +10,7 @@ import { DeletionProvider } from '../contexts/DeletionContext';
 import type { Finding, FindingSummary, Task, TaskEvent } from '../types';
 
 vi.mock('./CreateTaskDialog', () => ({ CreateTaskDialog: () => <div /> }));
-vi.mock('./AgentCommandsDialog', () => ({ AgentCommandsDialog: () => <div /> }));
+vi.mock('./CrewSettingsDialog', () => ({ CrewSettingsDialog: () => <div /> }));
 
 const task: Task = {
   id: 7,

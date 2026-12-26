@@ -15,6 +15,9 @@ interface SingleToggleGroupProps {
   items: ToggleItem[];
   value: string;
   onValueChange: (value: string) => void;
+  /** Names the group. */
+  label?: string;
+  disabled?: boolean;
 }
 
 /** Equal-width chips, several of which can be on. */
@@ -33,14 +36,15 @@ interface MultipleToggleGroupProps {
 export function ToggleGroup(props: SingleToggleGroupProps | MultipleToggleGroupProps) {
   if (props.type === 'multiple') return <MultipleToggleGroup {...props} />;
 
-  const { items, value, onValueChange } = props;
+  const { items, value, onValueChange, label, disabled } = props;
   return (
     <RadixToggleGroup.Root
       className="toggle-group-root"
       type="single"
+      aria-label={label}
       value={value}
       onValueChange={(val) => {
-        if (val) onValueChange(val);
+        if (val && !disabled) onValueChange(val);
       }}
     >
       {items.map((item) => (
@@ -49,6 +53,7 @@ export function ToggleGroup(props: SingleToggleGroupProps | MultipleToggleGroupP
           className="toggle-group-item"
           value={item.value}
           data-value={item.value}
+          aria-disabled={disabled}
         >
           {item.label}
         </RadixToggleGroup.Item>

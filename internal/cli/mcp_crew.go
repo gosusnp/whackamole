@@ -88,24 +88,31 @@ func gitRules(verb string) []string {
 // gitRules, a guard against mistakes and not a boundary.
 const deniedWhack = "Bash(whack *)"
 
-// checkerSettings returns the --settings value of a checker working in cwd. It
-// pre-approves checkerTools and commands, each exactly as written, and denies
-// changing the project's files or its tasks, the git subcommands of
-// checkerDeniedGit and the whack CLI. A deny beats any allow rule of the user
-// or the project. Files outside the project, such as temporary ones, are left to
-// the usual rules.
-func checkerSettings(ctx context.Context, cwd string, commands []types.ProjectCommand) (string, error) {
+// deniedGitOutput stops read commands such as git diff from writing files.
+const deniedGitOutput = "Bash(git * --output*)"
+
+// checkerSettings returns the --settings value of a checker of role working in
+// cwd. It pre-approves checkerTools, commands, each exactly as written, and for
+// security the web search. It denies changing the project's files or its tasks,
+// the git subcommands of checkerDeniedGit, git's --output and the whack CLI. A
+// deny beats any allow rule of the user or the project. Files outside the
+// project, such as temporary ones, are left to the usual rules.
+func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand) (string, error) {
 	var deny []string
 	for _, dir := range projectDirs(ctx, cwd) {
 		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
 	}
 	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task",
-		"mcp__whackamole__close_task", "mcp__whackamole__remove_task", deniedWhack)
+		"mcp__whackamole__close_task", "mcp__whackamole__remove_task", deniedWhack, deniedGitOutput)
 	for _, verb := range checkerDeniedGit {
 		deny = append(deny, gitRules(verb)...)
 	}
 
 	allow := slices.Clone(checkerTools)
+	// Not WebFetch: a URL can carry data anywhere.
+	if role == types.RoleSecurity {
+		allow = append(allow, "WebSearch")
+	}
 	for _, c := range commands {
 		allow = append(allow, "Bash("+string(c.Command)+")")
 	}
@@ -281,17 +288,17 @@ var backgrounded = regexp.MustCompile(`backgrounded · ([0-9a-f]{8})\b`)
 
 var ansiColour = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-func addCrewTools(s *server.MCPServer, store *db.SessionStore, commands *db.CommandStore, caller callerSession) {
+func addCrewTools(s *server.MCPServer, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("open_crew",
 		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
 			"or starts a background one if there is none or claude no longer lists it. "+
 			"Only for the registered coder of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
-	), openCrewHandler(store, commands, caller))
+	), openCrewHandler(store, projects, commands, caller))
 }
 
-func openCrewHandler(store *db.SessionStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
+func openCrewHandler(store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
 	// Parallel calls would each see no session and start one.
 	var mu sync.Mutex
 
@@ -317,7 +324,7 @@ func openCrewHandler(store *db.SessionStore, commands *db.CommandStore, caller c
 		var lines []string
 		var sessions sessionList
 		for i, role := range roles {
-			line, err := openRole(ctx, store, commands, &sessions, caller, id, role)
+			line, err := openRole(ctx, store, projects, commands, &sessions, caller, id, role)
 			if err != nil {
 				// Keep the lines of the roles already handled: they are running.
 				lines = append(lines, fmt.Sprintf("%s: %v", role, err))
@@ -334,7 +341,7 @@ func openCrewHandler(store *db.SessionStore, commands *db.CommandStore, caller c
 }
 
 // openRole makes sure one session is running for role, and says how to reach it.
-func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
+func openRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role) (string, error) {
 	crew, err := store.List(taskID)
 	if err != nil {
 		return "", err
@@ -384,7 +391,7 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 			return "", err
 		}
 		if old != nil {
-			return wakeRole(ctx, store, commands, sessions, *registered, *old)
+			return wakeRole(ctx, store, projects, commands, sessions, *registered, *old)
 		}
 		gone = registered
 	}
@@ -399,13 +406,11 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 		coderName = self.Name
 	}
 
-	// Set the permission mode, or the settings' defaultMode could start the
-	// session with permission checks bypassed.
 	brief, err := briefPrompt(briefData{Role: role, TaskID: taskID, CoderName: coderName})
 	if err != nil {
 		return "", err
 	}
-	settings, note, err := roleSettings(ctx, commands, taskID, role, caller.cwd)
+	flags, note, err := roleFlags(ctx, projects, commands, taskID, role, caller.cwd)
 	if err != nil {
 		return "", err
 	}
@@ -418,8 +423,8 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 		replaced = " It replaces a session claude no longer lists: it has none of that conversation, and now owns the role's findings."
 		freed = " (the role is now free: claude no longer lists the session that held it)"
 	}
-	if _, err := runClaude(ctx, caller.cwd, "--bg", "-n", name, "--permission-mode", "default",
-		"--settings", settings, brief); err != nil {
+	args := append([]string{"--bg", "-n", name}, flags...)
+	if _, err := runClaude(ctx, caller.cwd, append(args, brief)...); err != nil {
 		return "", fmt.Errorf("%w%s", err, freed)
 	}
 	s, err = sessions.await(ctx, byName(name))
@@ -437,15 +442,15 @@ func openRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 // wakeRole continues the stopped session old, which holds registered. Given
 // flags, claude does that in a copy under a new ID: the role moves to the copy,
 // and old is removed from claude's list. Its conversation stays on disk.
-func wakeRole(ctx context.Context, store *db.SessionStore, commands *db.CommandStore, sessions *sessionList, registered types.Session, old claudeSession) (string, error) {
+func wakeRole(ctx context.Context, store *db.SessionStore, projects *db.ProjectStore, commands *db.CommandStore, sessions *sessionList, registered types.Session, old claudeSession) (string, error) {
 	taskID, role := registered.TaskID, registered.Role
-	settings, note, err := roleSettings(ctx, commands, taskID, role, registered.Cwd)
+	flags, note, err := roleFlags(ctx, projects, commands, taskID, role, registered.Cwd)
 	if err != nil {
 		return "", err
 	}
 	// A copy does not keep the permission mode.
-	out, err := runClaude(ctx, registered.Cwd, "--bg", "--resume", string(registered.SessionID),
-		"--permission-mode", "default", "--settings", settings)
+	args := append([]string{"--bg", "--resume", string(registered.SessionID)}, flags...)
+	out, err := runClaude(ctx, registered.Cwd, args...)
 	if err != nil {
 		return "", wakeError(taskID, role, err)
 	}
@@ -475,21 +480,38 @@ func wakeRole(ctx context.Context, store *db.SessionStore, commands *db.CommandS
 			}
 		}
 	}
-	return fmt.Sprintf("woken, message %q", s.Name) + note, nil
+	woken := fmt.Sprintf("woken, message %q", s.Name)
+	if note != "" {
+		woken += "."
+	}
+	return woken + note, nil
 }
 
-// roleSettings returns checkerSettings with the project's commands for role, and
-// what to add to the answer if some of them are not used.
-func roleSettings(ctx context.Context, commands *db.CommandStore, taskID types.TaskID, role types.Role, cwd string) (settings, note string, err error) {
+// roleFlags returns the permission flags to start or wake a checker with, and
+// what to add to the answer about them.
+func roleFlags(ctx context.Context, projects *db.ProjectStore, commands *db.CommandStore, taskID types.TaskID, role types.Role, cwd string) (flags []string, note string, err error) {
+	project, err := projects.GetForTask(taskID)
+	if err != nil {
+		return nil, "", err
+	}
 	usable, note, err := commandsFor(commands, taskID, role)
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 	if note != "" {
 		note = " " + note
 	}
-	settings, err = checkerSettings(ctx, cwd, usable)
-	return settings, note, err
+	settings, err := checkerSettings(ctx, cwd, role, usable)
+	if err != nil {
+		return nil, "", err
+	}
+	if project.CheckerAutoMode {
+		// Not "it runs in": claude falls back to asking where auto is unavailable.
+		note = " It was asked to run in auto mode, as the project is set to." + note
+	}
+	// Always set the mode, or the settings' defaultMode could start the session
+	// with permission checks bypassed.
+	return []string{"--permission-mode", checkerMode(project), "--settings", settings}, note, nil
 }
 
 func wakeError(taskID types.TaskID, role types.Role, err error) error {

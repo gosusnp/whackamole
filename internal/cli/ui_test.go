@@ -115,6 +115,32 @@ func TestUIAPI(t *testing.T) {
 		assert.Equal(t, "Updated Project", updated.Name)
 	})
 
+	t.Run("CheckerAutoMode", func(t *testing.T) {
+		put := func(path, body string) *http.Response {
+			req, err := http.NewRequest(http.MethodPut, server.URL+path, strings.NewReader(body))
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = resp.Body.Close() })
+			return resp
+		}
+		const path = "/api/projects/1/checker-auto-mode"
+
+		resp := put(path, `{"enabled":true}`)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		var p types.Project
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&p))
+		assert.True(t, p.CheckerAutoMode)
+
+		// A project edit cannot change it.
+		resp = put("/api/projects/1", `{"name":"Updated Project","key":"api-p-upd","checkerAutoMode":false}`)
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&p))
+		assert.True(t, p.CheckerAutoMode)
+
+		assert.Equal(t, http.StatusBadRequest, put(path, `{}`).StatusCode)
+		assert.Equal(t, http.StatusNotFound, put("/api/projects/99/checker-auto-mode", `{"enabled":true}`).StatusCode)
+	})
+
 	t.Run("CreateTask", func(t *testing.T) {
 		tk := types.Task{
 			ProjectID: 1,

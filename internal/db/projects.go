@@ -12,6 +12,9 @@ import (
 	"github.com/gosusnp/whackamole/internal/types"
 )
 
+// projectColumns reads checker_auto_mode as on only if it is exactly 1.
+const projectColumns = "id, name, key, created_at, updated_at, checker_auto_mode IS 1"
+
 type ProjectStore struct {
 	db      *sql.DB
 	history *HistoryStore
@@ -65,8 +68,8 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 
 func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 	var p types.Project
-	err := s.db.QueryRow("SELECT id, name, key, created_at, updated_at FROM projects WHERE id = ?", id).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt)
+	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE id = ?", id).
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with ID: %d", id)
@@ -78,8 +81,8 @@ func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 
 func (s *ProjectStore) GetByKey(key types.ProjectKey) (*types.Project, error) {
 	var p types.Project
-	err := s.db.QueryRow("SELECT id, name, key, created_at, updated_at FROM projects WHERE key = ?", key).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt)
+	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE key = ?", key).
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with key: %s", key)
@@ -90,7 +93,7 @@ func (s *ProjectStore) GetByKey(key types.ProjectKey) (*types.Project, error) {
 }
 
 func (s *ProjectStore) List() ([]types.Project, error) {
-	rows, err := s.db.Query("SELECT id, name, key, created_at, updated_at FROM projects ORDER BY created_at DESC")
+	rows, err := s.db.Query("SELECT " + projectColumns + " FROM projects ORDER BY created_at DESC")
 	if err != nil {
 		return nil, fmt.Errorf("failed to list projects: %w", err)
 	}
@@ -99,7 +102,7 @@ func (s *ProjectStore) List() ([]types.Project, error) {
 	var projects []types.Project
 	for rows.Next() {
 		var p types.Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode); err != nil {
 			return nil, fmt.Errorf("failed to scan project: %w", err)
 		}
 		projects = append(projects, p)
@@ -142,6 +145,51 @@ func (s *ProjectStore) Update(id types.ProjectID, name string, key types.Project
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	return s.Get(id)
+}
+
+// SetCheckerAutoMode turns auto mode on or off for the project's checkers. It is
+// apart from Update so that editing a project cannot turn it on.
+func (s *ProjectStore) SetCheckerAutoMode(id types.ProjectID, on bool) (*types.Project, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec("UPDATE projects SET checker_auto_mode = ? WHERE id = ?", on, id)
+	if err != nil {
+		return nil, fmt.Errorf("failed to set the checker mode: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("failed to set the checker mode: %w", err)
+	}
+	if n == 0 {
+		return nil, notFoundf("project not found with ID: %d", id)
+	}
+
+	if err := s.history.AddUpdateTx(tx, "project", int64(id), int64(id), "update"); err != nil {
+		return nil, fmt.Errorf("failed to add history: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return s.Get(id)
+}
+
+// GetForTask returns the project of a task.
+func (s *ProjectStore) GetForTask(taskID types.TaskID) (*types.Project, error) {
+	var id types.ProjectID
+	err := s.db.QueryRow("SELECT project_id FROM tasks WHERE id = ?", taskID).Scan(&id)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, notFoundf("task not found with ID: %d", taskID)
+		}
+		return nil, fmt.Errorf("failed to get the project of the task: %w", err)
+	}
 	return s.Get(id)
 }
 

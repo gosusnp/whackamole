@@ -62,6 +62,34 @@ func (s *ProjectStoreTestSuite) TestCreate() {
 	s.Equal("create", updates[0].Operation)
 }
 
+func (s *ProjectStoreTestSuite) TestSetCheckerAutoMode() {
+	p, err := s.store.Create("Test Project", "p1")
+	s.Require().NoError(err)
+	s.False(p.CheckerAutoMode)
+
+	p, err = s.store.SetCheckerAutoMode(p.ID, true)
+	s.Require().NoError(err)
+	s.True(p.CheckerAutoMode)
+	updates, err := s.history.GetUpdates(0)
+	s.Require().NoError(err)
+	s.Len(updates, 2)
+
+	// Editing the project leaves it as it is.
+	p, err = s.store.Update(p.ID, "Renamed", "p1")
+	s.Require().NoError(err)
+	s.True(p.CheckerAutoMode)
+
+	// Anything but 1, written by hand, is off.
+	_, err = s.db.Exec("UPDATE projects SET checker_auto_mode = 'yes' WHERE id = ?", p.ID)
+	s.Require().NoError(err)
+	p, err = s.store.Get(p.ID)
+	s.Require().NoError(err)
+	s.False(p.CheckerAutoMode)
+
+	_, err = s.store.SetCheckerAutoMode(99, true)
+	s.ErrorIs(err, ErrNotFound)
+}
+
 func (s *ProjectStoreTestSuite) TestCreateAutoKey() {
 	name := "Test Project"
 	p, err := s.store.Create(name, "")

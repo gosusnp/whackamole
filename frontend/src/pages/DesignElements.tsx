@@ -87,6 +87,7 @@ export function DesignElements() {
                       Select an option:
                     </Text>
                     <ToggleGroup
+                      label="Alignment"
                       value={toggleValue}
                       onValueChange={setToggleValue}
                       items={[

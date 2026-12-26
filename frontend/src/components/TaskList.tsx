@@ -13,7 +13,7 @@ import { TaskItem } from './TaskItem';
 import { TaskFilters, NO_FILTER, isFiltering, matchesFilter } from './TaskFilters';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { CleanupTasksDialog } from './CleanupTasksDialog';
-import { AgentCommandsDialog } from './AgentCommandsDialog';
+import { CrewSettingsDialog } from './CrewSettingsDialog';
 import { useDeletion } from '../contexts/DeletionContext';
 import { useFindingSummaries } from '../hooks/useFindingSummaries';
 import type { Task, TaskEvent } from '../types';
@@ -192,7 +192,7 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
           {hasDoneTasks && (
             <CleanupTasksDialog projectId={projectId} onTasksCleaned={handleTasksCleaned} />
           )}
-          <AgentCommandsDialog projectId={projectId} projectName={projectName} />
+          <CrewSettingsDialog projectId={projectId} projectName={projectName} />
           <CreateTaskDialog projectId={projectId} onTaskCreated={handleTaskCreated} />
         </Row>
       </Row>

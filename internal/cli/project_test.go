@@ -70,6 +70,36 @@ func TestProjectCommands(t *testing.T) {
 		assert.Contains(t, b.String(), "Test Project")
 	})
 
+	t.Run("CheckerMode", func(t *testing.T) {
+		run := func(args ...string) (string, error) {
+			b := bytes.NewBufferString("")
+			rootCmd.SetOut(b)
+			rootCmd.SetErr(b)
+			rootCmd.SetArgs(append([]string{"project"}, args...))
+			err := rootCmd.Execute()
+			return b.String(), err
+		}
+
+		out, err := run("checker-mode", "p1")
+		require.NoError(t, err)
+		assert.Contains(t, out, "Checkers of p1: default")
+
+		_, err = run("checker-mode", "p1", "bypassPermissions")
+		assert.ErrorContains(t, err, "expected default or auto")
+
+		out, err = run("checker-mode", "p1", "auto")
+		require.NoError(t, err)
+		assert.Contains(t, out, "now use auto mode")
+
+		out, err = run("show", "p1")
+		require.NoError(t, err)
+		assert.Regexp(t, `Checker Mode:\s+auto`, out)
+
+		out, err = run("checker-mode", "p1", "default")
+		require.NoError(t, err)
+		assert.Contains(t, out, "now ask before")
+	})
+
 	t.Run("Rm", func(t *testing.T) {
 		b := bytes.NewBufferString("")
 		rootCmd.SetOut(b)

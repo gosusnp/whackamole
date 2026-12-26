@@ -95,7 +95,7 @@ func TestCommandsPrompt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, coder, "gives you no permission")
 
-	settings, err := checkerSettings(t.Context(), t.TempDir(), commands)
+	settings, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, commands)
 	require.NoError(t, err)
 	assert.Contains(t, settings, `"Bash(make ci)"`)
 }

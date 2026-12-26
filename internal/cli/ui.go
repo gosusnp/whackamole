@@ -29,7 +29,8 @@ var uiCmd = &cobra.Command{
 The UI has no authentication. It listens on this machine only and answers to
 localhost, 127.0.0.1, ::1 and any name given with --allow-host. Whoever can reach
 an allowed name, for example through a reverse proxy, has full access, including
-adding commands that agents run without a permission prompt.`,
+adding commands that agents run without a permission prompt and turning on auto
+mode for checkers.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetInt("port")
 		values, _ := cmd.Flags().GetStringArray("allow-host")
@@ -74,6 +75,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	configStore := db.NewConfigStore(database)
 
 	registerProjectHandlers(mux, projectStore)
+	registerCheckerModeHandler(mux, projectStore)
 	registerTaskHandlers(mux, taskStore)
 	registerConfigHandlers(mux, configStore)
 	registerHistoryHandlers(mux, historyStore)
@@ -251,6 +253,33 @@ func registerProjectHandlers(mux *http.ServeMux, store *db.ProjectStore) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// registerCheckerModeHandler sets the permission mode of a project's checkers.
+// Like the rest of the UI, it has no authentication.
+func registerCheckerModeHandler(mux *http.ServeMux, store *db.ProjectStore) {
+	mux.HandleFunc("PUT /api/projects/{id}/checker-auto-mode", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
+		if !ok {
+			return
+		}
+		var body struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		if body.Enabled == nil {
+			http.Error(w, "enabled is required", http.StatusBadRequest)
+			return
+		}
+		p, err := store.SetCheckerAutoMode(id, *body.Enabled)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
 	})
 }
 
@@ -459,5 +488,5 @@ func registerConfigHandlers(mux *http.ServeMux, store *db.ConfigStore) {
 func init() {
 	rootCmd.AddCommand(uiCmd)
 	uiCmd.Flags().IntP("port", "P", 8080, "Port to run the UI on")
-	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only. Whoever reaches it has full access, including adding commands agents run unprompted")
+	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only. Whoever reaches it has full access, including adding commands agents run unprompted and turning on auto mode for checkers")
 }

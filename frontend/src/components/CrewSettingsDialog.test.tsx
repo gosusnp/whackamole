@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/preact';
-import { AgentCommandsDialog } from './AgentCommandsDialog';
+import { CrewSettingsDialog } from './CrewSettingsDialog';
 import type { ComponentChildren } from 'preact';
 
 // Radix Dialog does not run in Vitest/Preact: the content is always shown, and
@@ -35,10 +35,17 @@ vi.mock('@radix-ui/react-dialog', () => {
   };
 });
 
+// Tested on its own; here it would take some of the mocked responses.
+vi.mock('./CheckerModeSetting', () => ({
+  CheckerModeSetting: ({ projectId }: { projectId: number }) => (
+    <div>Checker mode of {projectId}</div>
+  ),
+}));
+
 const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
 const existing = { command: 'make lint', description: 'Lint', roles: [] };
 
-describe('AgentCommandsDialog', () => {
+describe('CrewSettingsDialog', () => {
   const mockFetch = vi.fn();
 
   beforeEach(() => {
@@ -48,14 +55,21 @@ describe('AgentCommandsDialog', () => {
   });
 
   const open = () => {
-    render(<AgentCommandsDialog projectId={3} projectName="App" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Agent commands' }));
+    render(<CrewSettingsDialog projectId={3} projectName="App" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Crew settings' }));
   };
 
   const fill = (command: string, description: string) => {
     fireEvent.input(screen.getByLabelText('New command'), { target: { value: command } });
     fireEvent.input(screen.getByLabelText('New description'), { target: { value: description } });
   };
+
+  it('shows the checker mode of the project', () => {
+    mockFetch.mockResolvedValue(ok([]));
+    open();
+
+    expect(screen.getByText('Checker mode of 3')).toBeInTheDocument();
+  });
 
   it('lists the commands of the project', async () => {
     mockFetch.mockResolvedValue(ok([existing]));

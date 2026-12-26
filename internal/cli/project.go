@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"database/sql"
 	"fmt"
 	"text/tabwriter"
 
@@ -131,9 +132,60 @@ var projectShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "Name:\t%s\n", p.Name)
 		fmt.Fprintf(w, "Created At:\t%s\n", p.CreatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Updated At:\t%s\n", p.UpdatedAt.Format("2006-01-02 15:04:05"))
+		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p))
 		w.Flush()
 		return nil
 	},
+}
+
+var projectCheckerModeCmd = &cobra.Command{
+	Use:   "checker-mode <key> [default|auto]",
+	Short: "Choose whether checkers ask before acting or run in auto mode",
+	Long: `Show or choose the Claude Code permission mode of a project's checkers.
+
+default: a checker asks you before doing anything not already allowed, and waits
+until you answer.
+auto: Claude Code's classifier approves or blocks such actions, so checkers wait
+for you much less. It can allow something you would have refused. Where auto mode
+is not available to you, checkers ask as in default.
+
+The coder's permissions do not change. A change applies to checkers started or
+woken afterwards.`,
+	Args: cobra.RangeArgs(1, 2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 2 && args[1] != "default" && args[1] != "auto" {
+			return fmt.Errorf("invalid checker mode %q: expected default or auto", args[1])
+		}
+
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			out := cmd.OutOrStdout()
+			if len(args) == 1 {
+				fmt.Fprintf(out, "Checkers of %s: %s\n", p.Key, checkerMode(p))
+				return nil
+			}
+
+			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			if _, err := store.SetCheckerAutoMode(p.ID, args[1] == "auto"); err != nil {
+				return err
+			}
+			if args[1] == "auto" {
+				fmt.Fprintf(out, "Checkers of %s now use auto mode: Claude Code approves or blocks their actions instead of asking you.\n", p.Key)
+				fmt.Fprintln(out, "This applies to checkers started or woken from now on.")
+			} else {
+				fmt.Fprintf(out, "Checkers of %s now ask before anything not already allowed.\n", p.Key)
+				fmt.Fprintln(out, "Running checkers keep their old mode until stopped and woken.")
+			}
+			return nil
+		})
+	},
+}
+
+// checkerMode names the permission mode of a project's checkers.
+func checkerMode(p *types.Project) string {
+	if p.CheckerAutoMode {
+		return "auto"
+	}
+	return "default"
 }
 
 func init() {
@@ -142,6 +194,7 @@ func init() {
 	projectCmd.AddCommand(projectListCmd)
 	projectCmd.AddCommand(projectRmCmd)
 	projectCmd.AddCommand(projectShowCmd)
+	projectCmd.AddCommand(projectCheckerModeCmd)
 
 	projectAddCmd.Flags().StringP("key", "k", "", "Project key (optional, will be generated if not provided)")
 }
