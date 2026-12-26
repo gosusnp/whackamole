@@ -41,7 +41,7 @@ func (s *FindingStoreTestSuite) SetupTest() {
 	history := NewHistoryStore(database)
 	s.projectStore = NewProjectStore(database, history)
 	s.taskStore = NewTaskStore(database, history)
-	s.store = NewFindingStore(database)
+	s.store = NewFindingStore(database, history)
 
 	s.project, err = s.projectStore.Create("Test Project", "tp1")
 	s.Require().NoError(err)
@@ -388,7 +388,7 @@ func (s *FindingStoreTestSuite) TestParallelWriters() {
 				_, err := store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession})
 				errs <- err
 			}
-		}(NewFindingStore(database))
+		}(NewFindingStore(database, NewHistoryStore(database)))
 	}
 	wg.Wait()
 	close(errs)
@@ -397,4 +397,66 @@ func (s *FindingStoreTestSuite) TestParallelWriters() {
 		s.NoError(err)
 	}
 	s.Equal(writers*each, s.countFindings())
+}
+
+func (s *FindingStoreTestSuite) TestWritesJoinTheChangeFeed() {
+	history := NewHistoryStore(s.db)
+	// feed returns the finding records written since the last call.
+	var last types.HistoryID
+	feed := func() []types.History {
+		updates, err := history.GetUpdates(last)
+		s.Require().NoError(err)
+		var findings []types.History
+		for _, u := range updates {
+			last = u.ID
+			if u.ObjectType == "finding" {
+				findings = append(findings, u)
+			}
+		}
+		return findings
+	}
+	feed()
+
+	f, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession})
+	s.Require().NoError(err)
+	added := feed()
+	s.Require().Len(added, 1)
+	s.Equal(int64(s.task.ID), added[0].ObjectID)
+	s.Equal(int64(s.project.ID), added[0].ProjectID)
+
+	_, err = s.store.Update(s.task.ID, f.ID, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed, SessionID: coderSession})
+	s.Require().NoError(err)
+	s.Len(feed(), 1)
+
+	// A refused update changes nothing, so it is not news.
+	_, err = s.store.Update(s.task.ID, f.ID, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateClosed, SessionID: coderSession})
+	s.Require().Error(err)
+	s.Empty(feed())
+}
+
+func (s *FindingStoreTestSuite) TestSummaries() {
+	summaries, err := s.store.Summaries(s.project.ID)
+	s.Require().NoError(err)
+	s.Equal([]types.FindingSummary{}, summaries)
+
+	add := func() *types.Finding {
+		f, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: reviewerSession})
+		s.Require().NoError(err)
+		return f
+	}
+	withdrawn, asked := add(), add()
+	add()
+	_, err = s.store.Update(s.task.ID, withdrawn.ID, FindingUpdate{Role: types.RoleReviewer, State: types.FindingStateClosed, Note: "no", SessionID: reviewerSession})
+	s.Require().NoError(err)
+	_, err = s.store.Update(s.task.ID, asked.ID, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "Which?", SessionID: reviewerSession})
+	s.Require().NoError(err)
+
+	summaries, err = s.store.Summaries(s.project.ID)
+	s.Require().NoError(err)
+	s.Equal([]types.FindingSummary{{TaskID: s.task.ID, NotClosed: 2, NeedsUser: 1}}, summaries)
+
+	// Another project sees none of them.
+	summaries, err = s.store.Summaries(s.project.ID + 1)
+	s.Require().NoError(err)
+	s.Empty(summaries)
 }

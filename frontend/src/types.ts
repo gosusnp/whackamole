@@ -63,3 +63,26 @@ export interface History {
   projectId: number;
   operation: string;
 }
+
+export interface Finding {
+  id: string;
+  kind: 'blocker' | 'suggestion' | 'nit' | 'question';
+  owner: Role;
+  assignee: Role;
+  fromUser: boolean;
+  where: string;
+  what: string;
+  state: 'open' | 'fixed' | 'declined' | 'closed';
+  resolution?: 'fixed' | 'declined' | 'withdrawn';
+  ownerNote?: string;
+  assigneeNote?: string;
+  userQuestion?: string;
+  userAnswer?: string;
+}
+
+/** The findings of one task, counted. */
+export interface FindingSummary {
+  taskId: number;
+  notClosed: number;
+  needsUser: number;
+}

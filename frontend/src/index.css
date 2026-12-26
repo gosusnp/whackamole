@@ -221,6 +221,36 @@
     @apply text-type-bug;
   }
 
+  .tabs-compact .tabs-list { @apply mb-3 flex-wrap; }
+  .tabs-compact .tabs-trigger { @apply flex-wrap whitespace-nowrap px-3 py-1 text-xs uppercase tracking-wider; }
+  .tabs-note { @apply ml-1 whitespace-nowrap text-text-base; }
+
+  /* Interaction: Disclosure */
+  .disclosure { @apply border-b border-border-base; }
+  .disclosure-trigger { @apply flex w-full items-center gap-2 px-2 py-1 text-left text-sm text-text-base hover:bg-bg-muted; }
+  .disclosure-chevron { @apply flex-shrink-0 text-text-muted; }
+  .disclosure-summary { @apply flex min-w-0 flex-1 items-center gap-2; }
+  .disclosure-content { @apply flex flex-col gap-2 px-3 py-2; }
+
+  /* Badge */
+  .badge { @apply w-20 flex-shrink-0 rounded border border-border-base text-center text-[10px] font-bold uppercase tracking-tight whitespace-nowrap text-text-muted; }
+  .badge-fit { @apply w-auto px-1.5; }
+  .badge-strong { @apply border-text-base text-text-base; }
+
+  /* Findings: one line each, in columns. The edge shows the kind. */
+  .findings-list { @apply flex flex-col; }
+  .finding-id { @apply w-8 flex-shrink-0 font-mono font-bold; }
+  .finding-what { @apply min-w-0 flex-1 truncate; }
+  .finding-blocker, .finding-suggestion, .finding-nit, .finding-question { @apply border-l-4; }
+  .finding-blocker { @apply border-l-type-bug; }
+  .finding-suggestion { @apply border-l-type-feat; }
+  .finding-question { @apply border-l-type-refactor; }
+  .finding-nit { @apply border-l-type-chore; }
+
+  /* Labelled value */
+  .field-label { @apply text-xs font-bold uppercase tracking-wider text-text-muted; }
+  .field-value { @apply border-l-2 border-border-base pl-3 text-sm break-words; }
+
   /* Interaction: Popover */
   .popover-content {
     @apply z-50 bg-bg-surface border border-border-base rounded-lg p-2 shadow-xl;

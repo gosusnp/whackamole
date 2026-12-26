@@ -16,17 +16,29 @@ import { Markdown } from './ui/Markdown';
 import { TaskStatusBadge } from './TaskStatusBadge';
 import { TaskTypeBadge } from './TaskTypeBadge';
 import { DeletionProgressBar } from './DeletionProgressBar';
+import { TaskFindings } from './TaskFindings';
+import { Tabs } from './ui/Tabs';
+import { useTaskFindings } from '../hooks/useTaskFindings';
+import { useFindingsView } from '../hooks/useFindingsView';
 import { useDeletion } from '../contexts/DeletionContext';
 import { Edit2, Save, X, Trash2, Undo2, ChevronDown, ChevronUp } from 'lucide-preact';
 import { updateTask } from '../api';
-import type { Task } from '../types';
+import type { Task, FindingSummary } from '../types';
 
 interface TaskItemProps {
   task: Task;
   onUpdate: (taskId: number, updates: Partial<Task>) => void;
+  /** Unset for a task without findings. */
+  findingSummary?: FindingSummary;
+  findingRevision?: number;
 }
 
-export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps) {
+export const TaskItem = memo(function TaskItem({
+  task,
+  onUpdate,
+  findingSummary,
+  findingRevision = 0,
+}: TaskItemProps) {
   const [isEditing, setIsEditing] = useState(false);
   const { startDeletion, cancelDeletion, getDeletion, getFailure } = useDeletion();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -40,13 +52,19 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps
   const [nameError, setNameError] = useState('');
   const [hasOverflow, setHasOverflow] = useState(false);
   const descriptionRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState('description');
+  // Not while editing, so that a draft cannot be tabbed away from.
+  const showTabs = !!findingSummary && !isEditing;
+  const onFindings = showTabs && tab === 'findings';
+  const taskFindings = useTaskFindings(task.id, findingRevision, onFindings);
+  const findingsView = useFindingsView();
 
   useEffect(() => {
     if (descriptionRef.current && !isEditing) {
       const { scrollHeight, clientHeight } = descriptionRef.current;
       setHasOverflow(scrollHeight > clientHeight);
     }
-  }, [task.description, isEditing, isExpanded]);
+  }, [task.description, isEditing, isExpanded, showTabs, onFindings]);
 
   const handleSave = async () => {
     if (description === (task.description || '') && name === task.name) {
@@ -110,6 +128,27 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps
         onStatusUpdate={(newStatus) => onUpdate(task.id, { status: newStatus })}
       />
     </Row>
+  );
+
+  const descriptionView = (
+    <div>
+      {isEditing ? (
+        <TextArea
+          value={description}
+          onValueChange={setDescription}
+          placeholder="Add description..."
+        />
+      ) : task.description ? (
+        <div className="card-description-container">
+          <div ref={descriptionRef} className={!isExpanded ? 'card-description-collapsed' : ''}>
+            <Markdown content={task.description} />
+          </div>
+          {!isExpanded && hasOverflow && <div className="card-description-fade" />}
+        </div>
+      ) : (
+        <Text muted>No description provided.</Text>
+      )}
+    </div>
   );
 
   const isTerminal = task.status === 'completed' || task.status === 'closed';
@@ -187,7 +226,7 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps
               </>
             ) : (
               <>
-                {task.description && (hasOverflow || isExpanded) && (
+                {!onFindings && task.description && (hasOverflow || isExpanded) && (
                   <Button
                     variant="ghost"
                     onClick={() => setIsExpanded(!isExpanded)}
@@ -196,7 +235,14 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps
                     {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   </Button>
                 )}
-                <Button variant="ghost" onClick={() => setIsEditing(true)} aria-label="Edit task">
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setTab('description');
+                    setIsEditing(true);
+                  }}
+                  aria-label="Edit task"
+                >
                   <Edit2 size={14} />
                 </Button>
                 <Button
@@ -212,24 +258,29 @@ export const TaskItem = memo(function TaskItem({ task, onUpdate }: TaskItemProps
           </div>
         </Row>
 
-        <div>
-          {isEditing ? (
-            <TextArea
-              value={description}
-              onValueChange={setDescription}
-              placeholder="Add description..."
-            />
-          ) : task.description ? (
-            <div className="card-description-container">
-              <div ref={descriptionRef} className={!isExpanded ? 'card-description-collapsed' : ''}>
-                <Markdown content={task.description} />
-              </div>
-              {!isExpanded && hasOverflow && <div className="card-description-fade" />}
-            </div>
-          ) : (
-            <Text muted>No description provided.</Text>
-          )}
-        </div>
+        {showTabs ? (
+          <Tabs
+            compact
+            label={`Task #${task.id} views`}
+            value={tab}
+            onValueChange={setTab}
+            items={[
+              { id: 'description', label: 'Description', content: descriptionView },
+              {
+                id: 'findings',
+                label: findingSummary.notClosed
+                  ? `Findings (${findingSummary.notClosed})`
+                  : 'Findings (all closed)',
+                extra: findingSummary.needsUser > 0 && (
+                  <span className="tabs-note">· {findingSummary.needsUser} waiting on you</span>
+                ),
+                content: <TaskFindings {...taskFindings} view={findingsView} />,
+              },
+            ]}
+          />
+        ) : (
+          descriptionView
+        )}
       </div>
     </Card>
   );

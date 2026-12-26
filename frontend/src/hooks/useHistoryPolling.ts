@@ -11,6 +11,7 @@ export function useHistoryPolling(
   onTaskEvents: (events: TaskEvent[]) => void,
   onProjectEvent: () => void,
   onNotification: (projectId: number, taskId: number, operation: string) => void,
+  onFindingEvents?: (events: TaskEvent[]) => void,
 ) {
   // Unset until a change is seen: the server then answers with the last hour.
   const lastHistoryIdRef = useRef<number>();
@@ -34,6 +35,8 @@ export function useHistoryPolling(
           lastHistoryIdRef.current = updates[updates.length - 1].id;
           const taskEvents: TaskEvent[] = [];
 
+          const findingEvents: TaskEvent[] = [];
+
           for (const update of updates) {
             if (update.objectType === 'task') {
               const pid = update.projectId;
@@ -47,11 +50,21 @@ export function useHistoryPolling(
               } else {
                 onNotification(pid, update.objectId, update.operation);
               }
+            } else if (update.objectType === 'finding') {
+              // Only of the project on screen: they raise no notification.
+              if (String(update.projectId) === selectedProjectId) {
+                findingEvents.push({
+                  projectId: update.projectId,
+                  taskId: update.objectId,
+                  operation: update.operation,
+                });
+              }
             } else if (update.objectType === 'project') {
               onProjectEvent();
             }
           }
           if (taskEvents.length > 0) onTaskEvents(taskEvents);
+          if (findingEvents.length > 0) onFindingEvents?.(findingEvents);
         }
       } catch (err) {
         console.error('Error polling history:', err);
@@ -59,7 +72,7 @@ export function useHistoryPolling(
         isPollingRef.current = false;
       }
     },
-    [selectedProjectId, onTaskEvents, onProjectEvent, onNotification],
+    [selectedProjectId, onTaskEvents, onProjectEvent, onNotification, onFindingEvents],
   );
 
   useEffect(() => {

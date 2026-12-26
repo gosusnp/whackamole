@@ -205,4 +205,28 @@ describe('useHistoryPolling', () => {
 
     expect(onProjectEvent).toHaveBeenCalled();
   });
+
+  it('reports finding changes apart, for the project on screen only', async () => {
+    const onFindingEvents = vi.fn();
+    const change = { id: 1, objectType: 'finding', objectId: 5, projectId: 1, operation: 'update' };
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
+    });
+    function Findings() {
+      useHistoryPolling('1', onTaskEvents, onProjectEvent, onNotification, onFindingEvents);
+      return null;
+    }
+
+    render(<Findings />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onFindingEvents).toHaveBeenCalledWith([
+      { projectId: 1, taskId: 5, operation: 'update' },
+    ]);
+    expect(onTaskEvents).not.toHaveBeenCalled();
+    expect(onNotification).not.toHaveBeenCalled();
+  });
 });

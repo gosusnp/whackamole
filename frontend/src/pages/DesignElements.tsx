@@ -19,10 +19,15 @@ import { Brand } from '../components/ui/Brand';
 import { Spacer } from '../components/ui/Spacer';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { Disclosure } from '../components/ui/Disclosure';
+import { Field } from '../components/ui/Field';
 
 export function DesignElements() {
   const [toggleValue, setToggleValue] = useState('left');
   const [chips, setChips] = useState<string[]>(['one']);
+
+  const [isDisclosed, setIsDisclosed] = useState(false);
 
   const tabItems = [
     {
@@ -152,6 +157,37 @@ export function DesignElements() {
           <EmptyState message="Nothing here yet.">
             <Button>Add something</Button>
           </EmptyState>
+        </Columns>
+      ),
+    },
+    {
+      id: 'tab6',
+      label: 'Disclosure',
+      content: (
+        <Columns vertical>
+          <Row gap={2}>
+            <Badge>badge</Badge>
+            <Badge fit>fits its text</Badge>
+            <Badge fit strong>
+              strong
+            </Badge>
+          </Row>
+          <Disclosure
+            open={isDisclosed}
+            onToggle={() => setIsDisclosed(!isDisclosed)}
+            summary="One line that opens to show more"
+            className="finding-blocker"
+          >
+            <Field label="Label">A value under its label.</Field>
+          </Disclosure>
+          <Tabs
+            compact
+            label="Compact example"
+            items={[
+              { id: 'one', label: 'Compact', content: <Text>Tabs for use within a card.</Text> },
+              { id: 'two', label: 'Tabs', content: <Text>Second tab.</Text> },
+            ]}
+          />
         </Columns>
       ),
     },

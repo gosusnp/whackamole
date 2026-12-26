@@ -72,7 +72,7 @@ func (s *SessionStoreTestSuite) TestSameSessionRegistersAgain() {
 func (s *SessionStoreTestSuite) TestTakeoverIsRefused() {
 	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
 	s.Require().NoError(err)
-	findings := NewFindingStore(s.db)
+	findings := NewFindingStore(s.db, NewHistoryStore(s.db))
 	f, err := findings.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", FromUser: true, SessionID: "r1"})
 	s.Require().NoError(err)
 	_, err = findings.Update(s.task.ID, f.ID, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "drop it?", SessionID: "r1"})

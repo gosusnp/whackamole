@@ -6,10 +6,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/gosusnp/whackamole/internal/db"
@@ -345,11 +347,47 @@ func TestUIAPI(t *testing.T) {
 		require.NoError(t, err)
 		_, err = db.NewSessionStore(database).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
 		require.NoError(t, err)
-		_, err = db.NewFindingStore(database).Add(task.ID, db.NewFinding{
+		_, err = db.NewFindingStore(database, db.NewHistoryStore(database)).Add(task.ID, db.NewFinding{
 			Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: "reviewer-session",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusConflict, send("DELETE", "/api/tasks/"+strconv.FormatInt(int64(task.ID), 10), ""))
+
+		// Findings are read-only, and a missing task is not a server error.
+		assert.Equal(t, http.StatusNotFound, send("GET", "/api/tasks/999/findings", ""))
+		assert.Equal(t, http.StatusBadRequest, send("GET", "/api/findings", ""))
+		for _, path := range []string{"/api/findings?projectId=" + id, "/api/tasks/" + strconv.FormatInt(int64(task.ID), 10) + "/findings"} {
+			assert.Equal(t, http.StatusOK, send("GET", path, ""), path)
+			assert.NotEqual(t, http.StatusOK, send("POST", path, "{}"), path)
+		}
+
+		// A task without findings has an empty list, not null.
+		list := func(taskID types.TaskID) string {
+			resp, err := http.Get(server.URL + "/api/tasks/" + strconv.FormatInt(int64(taskID), 10) + "/findings")
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			return strings.TrimSpace(string(body))
+		}
+		bare, err := db.NewTaskStore(database, db.NewHistoryStore(database)).Create(project.ID, "Bare", "", "", "")
+		require.NoError(t, err)
+		assert.Equal(t, "[]", list(bare.ID))
+
+		// What waits on the user comes first.
+		findingStore := db.NewFindingStore(database, db.NewHistoryStore(database))
+		asked, err := findingStore.Add(task.ID, db.NewFinding{
+			Role: types.RoleReviewer, Kind: types.FindingKindQuestion, What: "y", SessionID: "reviewer-session",
+		})
+		require.NoError(t, err)
+		_, err = findingStore.Update(task.ID, asked.ID, db.FindingUpdate{
+			Role: types.RoleReviewer, UserQuestion: "Which?", SessionID: "reviewer-session",
+		})
+		require.NoError(t, err)
+		var findings []types.Finding
+		require.NoError(t, json.Unmarshal([]byte(list(task.ID)), &findings))
+		require.Len(t, findings, 2)
+		assert.Equal(t, asked.ID, findings[0].ID)
 	})
 
 	t.Run("ProjectCommands", func(t *testing.T) {

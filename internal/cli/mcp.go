@@ -230,7 +230,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		askUser,
 	), removeTaskHandler(taskStore))
 
-	addFindingTools(s, db.NewFindingStore(database), caller)
+	addFindingTools(s, db.NewFindingStore(database, history), caller)
 	commands := db.NewCommandStore(database)
 	addSessionTools(s, sessionStore, commands, caller)
 	addCrewTools(s, sessionStore, commands, caller)

@@ -15,12 +15,17 @@ import (
 const findingColumns = "task_id, kind, seq, owner, assignee, from_user, location, what, state, resolution, " +
 	"owner_note, assignee_note, user_question, user_answer, created_at, updated_at"
 
+// needsUserSQL is Finding.NeedsUser. Only findings has these columns, so it
+// also works in a join.
+const needsUserSQL = "(user_question != '' AND user_answer = '')"
+
 type FindingStore struct {
-	db *sql.DB
+	db      *sql.DB
+	history *HistoryStore
 }
 
-func NewFindingStore(db *sql.DB) *FindingStore {
-	return &FindingStore{db: db}
+func NewFindingStore(db *sql.DB, history *HistoryStore) *FindingStore {
+	return &FindingStore{db: db, history: history}
 }
 
 // NewFinding is the input to Add.
@@ -95,6 +100,9 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to add finding: %w", err)
 	}
+	if err := s.recordChange(tx, taskID); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
@@ -129,7 +137,7 @@ func (s *FindingStore) List(taskID types.TaskID, filter FindingFilter) ([]types.
 		args = append(args, role)
 	}
 	if filter.NeedsUser != nil {
-		query += " AND (user_question != '' AND user_answer = '') = ?"
+		query += " AND " + needsUserSQL + " = ?"
 		args = append(args, *filter.NeedsUser)
 	}
 	query += " ORDER BY rowid"
@@ -207,12 +215,49 @@ func (s *FindingStore) Update(taskID types.TaskID, id types.FindingID, in Findin
 	if err != nil {
 		return nil, fmt.Errorf("failed to update finding: %w", err)
 	}
+	if err := s.recordChange(tx, taskID); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	return s.Get(taskID, f.ID)
+}
+
+// recordChange adds the task to the change feed. It has its own object type, so
+// that the UI does not report it as a task change.
+func (s *FindingStore) recordChange(tx *sql.Tx, taskID types.TaskID) error {
+	var projectID int64
+	if err := tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", taskID).Scan(&projectID); err != nil {
+		return fmt.Errorf("failed to get project of task: %w", err)
+	}
+	return s.history.AddUpdateTx(tx, "finding", int64(taskID), projectID, "update")
+}
+
+// Summaries counts the findings of each task of a project that has any.
+func (s *FindingStore) Summaries(projectID types.ProjectID) ([]types.FindingSummary, error) {
+	rows, err := s.db.Query("SELECT f.task_id, SUM(f.state != ?), SUM("+needsUserSQL+") "+
+		"FROM findings f JOIN tasks t ON t.id = f.task_id WHERE t.project_id = ? GROUP BY f.task_id",
+		types.FindingStateClosed, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count findings: %w", err)
+	}
+	defer rows.Close()
+
+	summaries := []types.FindingSummary{}
+	for rows.Next() {
+		var c types.FindingSummary
+		if err := rows.Scan(&c.TaskID, &c.NotClosed, &c.NeedsUser); err != nil {
+			return nil, fmt.Errorf("failed to scan finding counts: %w", err)
+		}
+		summaries = append(summaries, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error during row iteration: %w", err)
+	}
+	return summaries, nil
 }
 
 // applyFindingUpdate holds the rules on who may change what.
@@ -335,7 +380,7 @@ func checkTaskExists(q rowQuerier, taskID types.TaskID) error {
 	var id int64
 	err := q.QueryRow("SELECT id FROM tasks WHERE id = ?", taskID).Scan(&id)
 	if err == sql.ErrNoRows {
-		return fmt.Errorf("task not found: %d", taskID)
+		return notFoundf("task not found: %d", taskID)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to get task: %w", err)

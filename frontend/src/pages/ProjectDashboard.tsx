@@ -39,6 +39,7 @@ export function ProjectDashboard() {
   );
   const [notifications, setNotifications] = useState<Record<number, number>>({});
   const [taskEvents, setTaskEvents] = useState<TaskEvent[]>();
+  const [findingEvents, setFindingEvents] = useState<TaskEvent[]>();
   const [isGameOpen, setIsGameOpen] = useState(false);
 
   const fetchProjects = useCallback(
@@ -93,7 +94,13 @@ export function ProjectDashboard() {
     [isSentHere],
   );
 
-  useHistoryPolling(selectedProjectId, setTaskEvents, handleProjectEvent, handleNotification);
+  useHistoryPolling(
+    selectedProjectId,
+    setTaskEvents,
+    handleProjectEvent,
+    handleNotification,
+    setFindingEvents,
+  );
 
   useEffect(() => {
     if (selectedProjectId) {
@@ -164,7 +171,14 @@ export function ProjectDashboard() {
     id: String(project.id),
     label: project.name,
     notificationCount: notifications[project.id],
-    content: <TaskList projectId={project.id} projectName={project.name} taskEvents={taskEvents} />,
+    content: (
+      <TaskList
+        projectId={project.id}
+        projectName={project.name}
+        taskEvents={taskEvents}
+        findingEvents={findingEvents}
+      />
+    ),
     extra: (
       <DeleteProjectDialog
         projectId={project.id}

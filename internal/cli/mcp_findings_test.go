@@ -30,7 +30,7 @@ func TestFindings(t *testing.T) {
 	task, err := taskStore.Create(p.ID, "Task", "Desc", "", "")
 	require.NoError(t, err)
 	taskID := float64(task.ID)
-	store := db.NewFindingStore(database)
+	store := db.NewFindingStore(database, db.NewHistoryStore(database))
 
 	sessions := db.NewSessionStore(database)
 	caller := callerSession{id: "reviewer-session", cwd: "/repo"}

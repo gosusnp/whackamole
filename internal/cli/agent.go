@@ -6,7 +6,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -37,7 +36,7 @@ var agentFindingsCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		findings, err := db.NewFindingStore(database).List(types.TaskID(id), db.FindingFilter{})
+		findings, err := db.NewFindingStore(database, db.NewHistoryStore(database)).List(types.TaskID(id), db.FindingFilter{})
 		if err != nil {
 			return err
 		}
@@ -113,21 +112,11 @@ func printFindings(w io.Writer, taskID types.TaskID, findings []types.Finding) {
 		return
 	}
 
-	rank := func(f types.Finding) int {
-		switch {
-		case f.NeedsUser():
-			return 0
-		case f.State != types.FindingStateClosed:
-			return 1
-		default:
-			return 2
-		}
-	}
-	slices.SortStableFunc(findings, func(a, b types.Finding) int { return rank(a) - rank(b) })
+	types.SortForUser(findings)
 
 	var counts [3]int
 	for _, f := range findings {
-		counts[rank(f)]++
+		counts[f.Rank()]++
 	}
 	fmt.Fprintf(w, "Task %d: %d waiting on you, %d in progress, %d closed\n", taskID, counts[0], counts[1], counts[2])
 

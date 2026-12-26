@@ -29,7 +29,7 @@ The CLI, the UI and one `whack mcp` per agent are separate processes sharing one
 
 ## Change Feed
 
-Task and project writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new task or project write must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
+Task, project and finding writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new write of these must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
 
 ## Web UI
 

@@ -77,6 +77,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerTaskHandlers(mux, taskStore)
 	registerConfigHandlers(mux, configStore)
 	registerHistoryHandlers(mux, historyStore)
+	registerFindingHandlers(mux, db.NewFindingStore(database, historyStore))
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
 
 	mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -150,6 +151,40 @@ func registerHistoryHandlers(mux *http.ServeMux, store *db.HistoryStore) {
 			return
 		}
 		writeJSON(w, http.StatusOK, updates)
+	})
+}
+
+// registerFindingHandlers serves findings read-only: the UI has no
+// authentication, so it cannot tell the user's answer from an agent's.
+func registerFindingHandlers(mux *http.ServeMux, store *db.FindingStore) {
+	mux.HandleFunc("GET /api/findings", func(w http.ResponseWriter, r *http.Request) {
+		projectID, ok := queryProjectID(w, r)
+		if !ok {
+			return
+		}
+		summaries, err := store.Summaries(projectID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, summaries)
+	})
+
+	mux.HandleFunc("GET /api/tasks/{id}/findings", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := parseID[types.TaskID](w, r.PathValue("id"), "id")
+		if !ok {
+			return
+		}
+		findings, err := store.List(id, db.FindingFilter{})
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		types.SortForUser(findings)
+		if findings == nil {
+			findings = []types.Finding{}
+		}
+		writeJSON(w, http.StatusOK, findings)
 	})
 }
 

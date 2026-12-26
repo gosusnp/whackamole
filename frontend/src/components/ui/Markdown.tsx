@@ -8,12 +8,19 @@ import remarkGfm from 'remark-gfm';
 
 interface MarkdownProps {
   content: string;
+  /** For text that must not make the browser load anything: an image's address can carry data out. */
+  noImages?: boolean;
 }
 
-export function Markdown({ content }: MarkdownProps) {
+export function Markdown({ content, noImages }: MarkdownProps) {
   return (
     <div className="prose-content">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        disallowedElements={noImages ? ['img'] : undefined}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }

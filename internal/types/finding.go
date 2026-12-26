@@ -144,3 +144,27 @@ type Finding struct {
 func (f Finding) NeedsUser() bool {
 	return f.UserQuestion != "" && f.UserAnswer == ""
 }
+
+// Rank orders findings for the user: waiting on them, not closed, closed.
+func (f Finding) Rank() int {
+	switch {
+	case f.NeedsUser():
+		return 0
+	case f.State != FindingStateClosed:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// SortForUser sorts findings by rank, keeping the order within one.
+func SortForUser(findings []Finding) {
+	slices.SortStableFunc(findings, func(a, b Finding) int { return a.Rank() - b.Rank() })
+}
+
+// FindingSummary counts the findings of a task.
+type FindingSummary struct {
+	TaskID    TaskID `json:"taskId"`
+	NotClosed int    `json:"notClosed"`
+	NeedsUser int    `json:"needsUser"`
+}

@@ -89,7 +89,7 @@ func TestDropAnsweredByKeepsFindings(t *testing.T) {
 
 	// The store reads the latest schema.
 	require.NoError(t, m.Up())
-	findings, err := NewFindingStore(db).List(1, FindingFilter{})
+	findings, err := NewFindingStore(db, NewHistoryStore(db)).List(1, FindingFilter{})
 	require.NoError(t, err)
 	require.Len(t, findings, 2)
 	assert.Equal(t, "yes", findings[0].UserAnswer)
