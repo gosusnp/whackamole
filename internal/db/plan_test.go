@@ -39,7 +39,7 @@ func (s *PlanStoreTestSuite) SetupTest() {
 	s.task, err = s.tasks.Create(project.ID, "Task", "", "", "")
 	s.Require().NoError(err)
 
-	sessions := NewSessionStore(database)
+	sessions := NewSessionStore(database, NewHistoryStore(database))
 	_, err = sessions.Register(s.task.ID, types.RoleCoder, coderSession, "")
 	s.Require().NoError(err)
 	_, err = sessions.Register(s.task.ID, types.RoleReviewer, reviewerSession, "")

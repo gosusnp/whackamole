@@ -30,7 +30,7 @@ func (s *SessionStoreTestSuite) SetupTest() {
 	s.db = database
 	history := NewHistoryStore(database)
 	s.taskStore = NewTaskStore(database, history)
-	s.store = NewSessionStore(database)
+	s.store = NewSessionStore(database, history)
 
 	project, err := NewProjectStore(database, history).Create("Test Project", "myapp")
 	s.Require().NoError(err)
@@ -180,4 +180,52 @@ func (s *SessionStoreTestSuite) TestCheckCanOpenCrew() {
 
 	_, err = s.store.CheckCanOpenCrew(999, "c1", []string{"reviewer"})
 	s.ErrorContains(err, "task not found")
+}
+
+func (s *SessionStoreTestSuite) TestListByProject() {
+	for role, id := range map[types.Role]types.SessionID{types.RoleUX: "u1", types.RoleCoder: "c1"} {
+		_, err := s.store.Register(s.task.ID, role, id, "/repo")
+		s.Require().NoError(err)
+	}
+
+	got, err := s.store.ListByProject(s.task.ProjectID)
+	s.Require().NoError(err)
+	s.Require().Len(got, 2)
+	s.Equal(types.SessionID("c1"), got[0].SessionID)
+	s.Equal(types.SessionID("u1"), got[1].SessionID)
+
+	other, err := s.store.ListByProject(s.task.ProjectID + 1)
+	s.Require().NoError(err)
+	s.Empty(other)
+}
+
+func (s *SessionStoreTestSuite) TestRefusedChangeStaysOutOfTheChangeFeed() {
+	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.Require().NoError(err)
+	before := s.sessionEvents()
+
+	s.Error(s.store.Replace(s.task.ID, types.RoleReviewer, "other", "r2"))
+	s.Error(s.store.ReleaseHolder(s.task.ID, types.RoleReviewer, "other"))
+	s.Error(s.store.Release(s.task.ID, types.RoleUX))
+
+	s.Equal(before, s.sessionEvents())
+}
+
+func (s *SessionStoreTestSuite) sessionEvents() int {
+	var n int
+	s.Require().NoError(s.db.QueryRow("SELECT COUNT(*) FROM whack_history WHERE object_type = 'session' AND object_id = ?",
+		s.task.ID).Scan(&n))
+	return n
+}
+
+func (s *SessionStoreTestSuite) TestSessionWritesReachTheChangeFeed() {
+	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.Replace(s.task.ID, types.RoleReviewer, "r1", "r2"))
+	s.Require().NoError(s.store.ReleaseHolder(s.task.ID, types.RoleReviewer, "r2"))
+	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "r3", "")
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.Release(s.task.ID, types.RoleReviewer))
+
+	s.Equal(5, s.sessionEvents())
 }

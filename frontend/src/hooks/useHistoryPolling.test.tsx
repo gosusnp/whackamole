@@ -252,4 +252,42 @@ describe('useHistoryPolling', () => {
     expect(onTaskEvents).toHaveBeenCalledWith([{ projectId: 1, taskId: 5, operation: 'update' }]);
     expect(onNotification).not.toHaveBeenCalled();
   });
+
+  it('reports session changes apart from task changes, without notifications', async () => {
+    const onSessionEvents = vi.fn();
+    const update = (id: number, projectId: number) => ({
+      id,
+      objectType: 'session',
+      objectId: 7,
+      projectId,
+      operation: 'update',
+    });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([update(1, 1), update(2, 2)]),
+    });
+    function Sessions() {
+      useHistoryPolling(
+        '1',
+        onTaskEvents,
+        onProjectEvent,
+        onNotification,
+        undefined,
+        onSessionEvents,
+      );
+      return null;
+    }
+
+    render(<Sessions />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    // Only the project on screen.
+    expect(onSessionEvents).toHaveBeenCalledWith([
+      { projectId: 1, taskId: 7, operation: 'update' },
+    ]);
+    expect(onTaskEvents).not.toHaveBeenCalled();
+    expect(onNotification).not.toHaveBeenCalled();
+  });
 });

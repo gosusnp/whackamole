@@ -24,6 +24,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Disclosure } from '../components/ui/Disclosure';
 import { Field } from '../components/ui/Field';
+import { CopyableValue } from '../components/ui/CopyableValue';
 
 export function DesignElements() {
   const [toggleValue, setToggleValue] = useState('left');
@@ -183,6 +184,7 @@ export function DesignElements() {
               strong
             </Badge>
           </Row>
+          <CopyableValue value="0f8e2c1a-1234-5678-9abc-def012345678" label="Copy example" />
           <Disclosure
             open={isDisclosed}
             onToggle={() => setIsDisclosed(!isDisclosed)}

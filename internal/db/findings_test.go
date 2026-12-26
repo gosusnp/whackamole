@@ -50,7 +50,7 @@ func (s *FindingStoreTestSuite) SetupTest() {
 }
 
 func (s *FindingStoreTestSuite) register(taskID types.TaskID) {
-	sessions := NewSessionStore(s.db)
+	sessions := NewSessionStore(s.db, NewHistoryStore(s.db))
 	_, err := sessions.Register(taskID, types.RoleCoder, coderSession, "")
 	s.Require().NoError(err)
 	_, err = sessions.Register(taskID, types.RoleReviewer, reviewerSession, "")
@@ -114,7 +114,7 @@ func (s *FindingStoreTestSuite) TestAddAssignsTheCoder() {
 
 func (s *FindingStoreTestSuite) TestUXOwnsItsFindings() {
 	const uxSession = types.SessionID("ux-session")
-	_, err := NewSessionStore(s.db).Register(s.task.ID, types.RoleUX, uxSession, "")
+	_, err := NewSessionStore(s.db, NewHistoryStore(s.db)).Register(s.task.ID, types.RoleUX, uxSession, "")
 	s.Require().NoError(err)
 
 	f, err := s.store.Add(s.task.ID, NewFinding{Role: types.RoleUX, Kind: types.FindingKindNit, What: "label", SessionID: uxSession})
@@ -132,7 +132,7 @@ func (s *FindingStoreTestSuite) TestUXOwnsItsFindings() {
 func (s *FindingStoreTestSuite) TestOtherCheckersCanAddFindings() {
 	for _, role := range []types.Role{types.RoleSecurity, types.RoleArchitect, types.RolePrompt} {
 		session := types.SessionID(string(role) + "-session")
-		_, err := NewSessionStore(s.db).Register(s.task.ID, role, session, "")
+		_, err := NewSessionStore(s.db, NewHistoryStore(s.db)).Register(s.task.ID, role, session, "")
 		s.Require().NoError(err)
 
 		f, err := s.store.Add(s.task.ID, NewFinding{Role: role, Kind: types.FindingKindBlocker, What: "x", SessionID: session})
@@ -318,7 +318,7 @@ func (s *FindingStoreTestSuite) TestUnregisteredRoleCannotWrite() {
 	f, err := s.store.Add(other.ID, in)
 	s.Require().NoError(err)
 
-	s.Require().NoError(NewSessionStore(s.db).Release(other.ID, types.RoleCoder))
+	s.Require().NoError(NewSessionStore(s.db, NewHistoryStore(s.db)).Release(other.ID, types.RoleCoder))
 	_, err = s.store.Update(other.ID, f.ID, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed, SessionID: coderSession})
 	s.ErrorContains(err, "call register_session")
 }

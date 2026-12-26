@@ -96,6 +96,17 @@ export interface Finding {
   userAnswer?: string;
 }
 
+/** The session holding a role on a task. */
+export interface Session {
+  taskId: number;
+  role: Role;
+  sessionId: string;
+  sessionName: string;
+  cwd?: string;
+  /** When the role was registered. */
+  createdAt: string;
+}
+
 /** The findings of one task, counted. */
 export interface FindingSummary {
   taskId: number;

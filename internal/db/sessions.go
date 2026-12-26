@@ -4,6 +4,7 @@
 package db
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"slices"
@@ -15,11 +16,12 @@ import (
 const sessionColumns = "task_id, role, session_id, session_name, cwd, created_at, updated_at"
 
 type SessionStore struct {
-	db *sql.DB
+	db      *sql.DB
+	history *HistoryStore
 }
 
-func NewSessionStore(db *sql.DB) *SessionStore {
-	return &SessionStore{db: db}
+func NewSessionStore(db *sql.DB, history *HistoryStore) *SessionStore {
+	return &SessionStore{db: db, history: history}
 }
 
 // Register records sessionID as holding role on a task. A role held by another
@@ -71,6 +73,10 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	session, err := scanSession(tx.QueryRow("SELECT "+sessionColumns+" FROM sessions WHERE task_id = ? AND role = ?", taskID, role))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get session: %w", err)
+	}
+
+	if err := s.addHistory(tx, taskID); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -170,6 +176,9 @@ func (s *SessionStore) Replace(taskID types.TaskID, role types.Role, from, to ty
 	if err := checkHeld(res, taskID, role); err != nil {
 		return err
 	}
+	if err := s.addHistory(tx, taskID); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
@@ -182,11 +191,52 @@ func (s *SessionStore) ReleaseHolder(taskID types.TaskID, role types.Role, holde
 	if err := checkChecker(role); err != nil {
 		return err
 	}
-	res, err := s.db.Exec("DELETE FROM sessions WHERE task_id = ? AND role = ? AND session_id = ?", taskID, role, holder)
+	n, err := s.remove(taskID, "task_id = ? AND role = ? AND session_id = ?", taskID, role, holder)
 	if err != nil {
-		return fmt.Errorf("failed to release session: %w", err)
+		return err
 	}
-	return checkHeld(res, taskID, role)
+	if n == 0 {
+		return changedMeanwhile(taskID, role)
+	}
+	return nil
+}
+
+// remove deletes the sessions of a task matching where, and returns how many
+// there were.
+func (s *SessionStore) remove(taskID types.TaskID, where string, args ...any) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec("DELETE FROM sessions WHERE "+where, args...)
+	if err != nil {
+		return 0, fmt.Errorf("failed to release session: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to release session: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if err := s.addHistory(tx, taskID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return n, nil
+}
+
+// addHistory adds a change of the task's sessions to the change feed.
+func (s *SessionStore) addHistory(tx *sql.Tx, taskID types.TaskID) error {
+	var projectID int64
+	if err := tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", taskID).Scan(&projectID); err != nil {
+		return fmt.Errorf("failed to get project of task: %w", err)
+	}
+	return s.history.AddUpdateTx(tx, "session", int64(taskID), projectID, "update")
 }
 
 func checkChecker(role types.Role) error {
@@ -202,9 +252,13 @@ func checkHeld(res sql.Result, taskID types.TaskID, role types.Role) error {
 		return fmt.Errorf("failed to check the role: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("the %s of task %d changed in the meantime: call open_crew again", role, taskID)
+		return changedMeanwhile(taskID, role)
 	}
 	return nil
+}
+
+func changedMeanwhile(taskID types.TaskID, role types.Role) error {
+	return fmt.Errorf("the %s of task %d changed in the meantime: call open_crew again", role, taskID)
 }
 
 // checkNoOtherRole rejects a session that holds another role on the task.
@@ -232,13 +286,9 @@ func (s *SessionStore) Release(taskID types.TaskID, role types.Role) error {
 		return err
 	}
 
-	res, err := s.db.Exec("DELETE FROM sessions WHERE task_id = ? AND role = ?", taskID, role)
+	n, err := s.remove(taskID, "task_id = ? AND role = ?", taskID, role)
 	if err != nil {
-		return fmt.Errorf("failed to release session: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to release session: %w", err)
+		return err
 	}
 	if n == 0 {
 		return fmt.Errorf("no session is registered as %s on task %d", role, taskID)
@@ -270,6 +320,38 @@ func (s *SessionStore) List(taskID types.TaskID) ([]types.Session, error) {
 		return nil, fmt.Errorf("error during row iteration: %w", err)
 	}
 
+	return sessions, nil
+}
+
+// ListByProject returns the crews of a project's tasks, with their session IDs,
+// by task and then in role order. It is for the web UI only.
+func (s *SessionStore) ListByProject(projectID types.ProjectID) ([]types.UISession, error) {
+	rows, err := s.db.Query("SELECT "+sessionColumns+" FROM sessions "+
+		"WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?)", projectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list sessions: %w", err)
+	}
+	defer rows.Close()
+
+	sessions := []types.UISession{}
+	for rows.Next() {
+		s, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan session: %w", err)
+		}
+		sessions = append(sessions, types.UISession{
+			TaskID: s.TaskID, Role: s.Role, SessionID: s.SessionID,
+			SessionName: s.SessionName, Cwd: s.Cwd, CreatedAt: s.CreatedAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error during row iteration: %w", err)
+	}
+
+	slices.SortFunc(sessions, func(a, b types.UISession) int {
+		return cmp.Or(cmp.Compare(a.TaskID, b.TaskID),
+			slices.Index(types.Roles, a.Role)-slices.Index(types.Roles, b.Role))
+	})
 	return sessions, nil
 }
 

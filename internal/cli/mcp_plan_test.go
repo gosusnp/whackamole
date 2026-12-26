@@ -28,7 +28,7 @@ func TestPlanTools(t *testing.T) {
 	task, err := tasks.Create(p.ID, "Task", "Desc", "", "")
 	require.NoError(t, err)
 	taskID := float64(task.ID)
-	sessions := db.NewSessionStore(database)
+	sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
 	_, err = sessions.Register(task.ID, types.RoleCoder, "coder-session", "")
 	require.NoError(t, err)
 	store := db.NewPlanStore(database, history)

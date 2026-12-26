@@ -18,13 +18,14 @@ import { TaskTypeBadge } from './TaskTypeBadge';
 import { DeletionProgressBar } from './DeletionProgressBar';
 import { TaskFindings } from './TaskFindings';
 import { TaskPlan, planItems } from './TaskPlan';
+import { TaskSessions } from './TaskSessions';
 import { Tabs } from './ui/Tabs';
 import { useTaskFindings } from '../hooks/useTaskFindings';
 import { useFindingsView } from '../hooks/useFindingsView';
 import { useDeletion } from '../contexts/DeletionContext';
 import { Edit2, Save, X, Trash2, Undo2, ChevronDown, ChevronUp } from 'lucide-preact';
 import { updateTask } from '../api';
-import type { Task, FindingSummary } from '../types';
+import type { Task, FindingSummary, Session } from '../types';
 
 interface TaskItemProps {
   task: Task;
@@ -32,6 +33,9 @@ interface TaskItemProps {
   /** Unset for a task without findings. */
   findingSummary?: FindingSummary;
   findingRevision?: number;
+  /** Unset for a task no session has registered for. */
+  sessions?: Session[];
+  sessionsFailed?: boolean;
   /** Filtered out of the list: a hidden card has no size to measure. */
   hidden?: boolean;
   onEditingChange?: (taskId: number, editing: boolean) => void;
@@ -42,6 +46,8 @@ export const TaskItem = memo(function TaskItem({
   onUpdate,
   findingSummary,
   findingRevision = 0,
+  sessions,
+  sessionsFailed = false,
   hidden,
   onEditingChange,
 }: TaskItemProps) {
@@ -61,10 +67,13 @@ export const TaskItem = memo(function TaskItem({
   const [tab, setTab] = useState('description');
   const hasPlan = !!task.steps?.length || !!task.agents?.length;
   // Not while editing, so that a draft cannot be tabbed away from.
-  const showTabs = (hasPlan || !!findingSummary) && !isEditing;
+  const showTabs = (hasPlan || !!findingSummary || !!sessions) && !isEditing;
   // The tab picked can go away, as when a plan is emptied.
   const shownTab =
-    showTabs && ((tab === 'plan' && hasPlan) || (tab === 'findings' && findingSummary))
+    showTabs &&
+    ((tab === 'plan' && hasPlan) ||
+      (tab === 'findings' && findingSummary) ||
+      (tab === 'sessions' && sessions))
       ? tab
       : 'description';
   const onDescription = shownTab === 'description';
@@ -321,6 +330,15 @@ export const TaskItem = memo(function TaskItem({
                         </span>
                       ),
                       content: <TaskFindings {...taskFindings} view={findingsView} />,
+                    },
+                  ]
+                : []),
+              ...(sessions
+                ? [
+                    {
+                      id: 'sessions',
+                      label: `Sessions (${sessions.length})`,
+                      content: <TaskSessions sessions={sessions} failed={sessionsFailed} />,
                     },
                   ]
                 : []),

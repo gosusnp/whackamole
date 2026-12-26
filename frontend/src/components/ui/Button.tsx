@@ -16,6 +16,7 @@ interface ButtonProps {
   'aria-disabled'?: boolean;
   type?: 'button' | 'submit';
   'aria-label'?: string;
+  'aria-describedby'?: string;
   className?: string;
 }
 
@@ -29,6 +30,7 @@ export function Button({
   'aria-disabled': ariaDisabled,
   type = 'button',
   'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy,
   className: extraClassName,
 }: ButtonProps) {
   const baseClassName = `btn-base btn-${variant}`;
@@ -44,6 +46,7 @@ export function Button({
       disabled={disabled}
       aria-disabled={ariaDisabled}
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
     >
       {children}
     </button>

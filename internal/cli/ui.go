@@ -81,6 +81,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerHistoryHandlers(mux, historyStore)
 	registerFindingHandlers(mux, db.NewFindingStore(database, historyStore))
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
+	registerSessionHandlers(mux, db.NewSessionStore(database, historyStore))
 
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 
@@ -187,6 +188,23 @@ func registerFindingHandlers(mux *http.ServeMux, store *db.FindingStore) {
 			findings = []types.Finding{}
 		}
 		writeJSON(w, http.StatusOK, findings)
+	})
+}
+
+// registerSessionHandlers serves the sessions of a project's tasks, with the
+// session IDs that MCP results leave out.
+func registerSessionHandlers(mux *http.ServeMux, store *db.SessionStore) {
+	mux.HandleFunc("GET /api/sessions", func(w http.ResponseWriter, r *http.Request) {
+		projectID, ok := queryProjectID(w, r)
+		if !ok {
+			return
+		}
+		sessions, err := store.ListByProject(projectID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, sessions)
 	})
 }
 

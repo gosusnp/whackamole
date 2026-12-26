@@ -18,3 +18,14 @@ type Session struct {
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
+
+// UISession is a Session as the web UI shows it. It carries the session ID, so
+// it must never be part of an MCP result.
+type UISession struct {
+	TaskID      TaskID    `json:"taskId"`
+	Role        Role      `json:"role"`
+	SessionID   SessionID `json:"sessionId"`
+	SessionName string    `json:"sessionName"`
+	Cwd         string    `json:"cwd,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"` // when the role was registered
+}

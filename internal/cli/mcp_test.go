@@ -322,7 +322,7 @@ func TestMCPHandlersRejectMissingArguments(t *testing.T) {
 		{"close_task without status", closeTaskHandler(taskStore), map[string]any{"taskId": float64(1)}, "status"},
 		{"add_task without project", addTaskHandler(taskStore, projectStore), map[string]any{"name": "x"}, "projectKey"},
 		{"add_task without name", addTaskHandler(taskStore, projectStore), map[string]any{"projectKey": "p1"}, "name"},
-		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database)), map[string]any{}, "taskId"},
+		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database, db.NewHistoryStore(database))), map[string]any{}, "taskId"},
 		{"remove_task", removeTaskHandler(taskStore), map[string]any{}, "taskId"},
 		{"no arguments at all", removeTaskHandler(taskStore), nil, "taskId"},
 	}

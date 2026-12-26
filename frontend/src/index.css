@@ -261,6 +261,14 @@
   .finding-question { @apply border-l-type-refactor; }
   .finding-nit { @apply border-l-type-chore; }
 
+  .session-list { @apply m-0 flex list-none flex-col p-0 text-sm; }
+  .session { @apply flex flex-col gap-1 border-b border-border-base px-2 py-2; }
+  .session-head { @apply flex items-center gap-2; }
+  .session-name { @apply min-w-0 break-words font-bold; }
+  .session-folder { @apply break-all font-mono text-xs; }
+  .copyable { @apply flex flex-wrap items-center gap-2; }
+  .copyable-value { @apply min-w-0 select-all break-all font-mono text-xs; }
+
   .task-plan { @apply flex flex-col gap-3; }
   .step-list { @apply flex list-none flex-col gap-1 p-0 m-0 text-sm; }
   .step { @apply flex items-start gap-2; }

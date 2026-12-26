@@ -371,7 +371,7 @@ func TestUIAPI(t *testing.T) {
 		// A task with a finding still open cannot be deleted.
 		task, err := db.NewTaskStore(database, db.NewHistoryStore(database)).Create(project.ID, "Reviewed", "", "", "")
 		require.NoError(t, err)
-		_, err = db.NewSessionStore(database).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
+		_, err = db.NewSessionStore(database, db.NewHistoryStore(database)).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
 		require.NoError(t, err)
 		_, err = db.NewFindingStore(database, db.NewHistoryStore(database)).Add(task.ID, db.NewFinding{
 			Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: "reviewer-session",
@@ -414,6 +414,30 @@ func TestUIAPI(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(list(task.ID)), &findings))
 		require.Len(t, findings, 2)
 		assert.Equal(t, asked.ID, findings[0].ID)
+	})
+
+	t.Run("Sessions", func(t *testing.T) {
+		history := db.NewHistoryStore(database)
+		p, err := db.NewProjectStore(database, history).Create("Sessions", "sess")
+		require.NoError(t, err)
+		task, err := db.NewTaskStore(database, history).Create(p.ID, "Crewed", "", "", "")
+		require.NoError(t, err)
+
+		get := func() string {
+			resp, err := http.Get(server.URL + "/api/sessions?projectId=" + strconv.FormatInt(int64(p.ID), 10))
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			return strings.TrimSpace(string(body))
+		}
+		assert.Equal(t, "[]", get())
+
+		_, err = db.NewSessionStore(database, history).Register(task.ID, types.RoleCoder, "coder-session", "/repo")
+		require.NoError(t, err)
+		// The UI, unlike MCP results, gives the session ID.
+		assert.Contains(t, get(), `"sessionId":"coder-session"`)
 	})
 
 	t.Run("ProjectCommands", func(t *testing.T) {

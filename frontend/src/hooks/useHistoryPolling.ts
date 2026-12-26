@@ -12,6 +12,7 @@ export function useHistoryPolling(
   onProjectEvent: () => void,
   onNotification: (projectId: number, taskId: number, operation: string) => void,
   onFindingEvents?: (events: TaskEvent[]) => void,
+  onSessionEvents?: (events: TaskEvent[]) => void,
 ) {
   // Unset until a change is seen: the server then answers with the last hour.
   const lastHistoryIdRef = useRef<number>();
@@ -36,6 +37,7 @@ export function useHistoryPolling(
           const taskEvents: TaskEvent[] = [];
 
           const findingEvents: TaskEvent[] = [];
+          const sessionEvents: TaskEvent[] = [];
 
           for (const update of updates) {
             if (update.objectType === 'task') {
@@ -68,12 +70,22 @@ export function useHistoryPolling(
                   operation: update.operation,
                 });
               }
+            } else if (update.objectType === 'session') {
+              // Only of the project on screen: they raise no notification.
+              if (String(update.projectId) === selectedProjectId) {
+                sessionEvents.push({
+                  projectId: update.projectId,
+                  taskId: update.objectId,
+                  operation: update.operation,
+                });
+              }
             } else if (update.objectType === 'project') {
               onProjectEvent();
             }
           }
           if (taskEvents.length > 0) onTaskEvents(taskEvents);
           if (findingEvents.length > 0) onFindingEvents?.(findingEvents);
+          if (sessionEvents.length > 0) onSessionEvents?.(sessionEvents);
         }
       } catch (err) {
         console.error('Error polling history:', err);
@@ -81,7 +93,14 @@ export function useHistoryPolling(
         isPollingRef.current = false;
       }
     },
-    [selectedProjectId, onTaskEvents, onProjectEvent, onNotification, onFindingEvents],
+    [
+      selectedProjectId,
+      onTaskEvents,
+      onProjectEvent,
+      onNotification,
+      onFindingEvents,
+      onSessionEvents,
+    ],
   );
 
   useEffect(() => {

@@ -29,7 +29,7 @@ The CLI, the UI and one `whack mcp` per agent are separate processes sharing one
 
 ## Change Feed
 
-Task, project, finding and plan writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new write of these must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
+Task, project, finding, plan and session writes add a row to `whack_history` in the same transaction, and the UI polls `/api/history` to stay current. A new write of these must add one too. Other tables are not in the feed. Old rows are purged when the feed is read.
 
 ## Web UI
 
@@ -73,6 +73,6 @@ Agents finish a task only with `close_task`, because clearing finished tasks del
 - A full path, an alias or `bash -c` gets past the command rules.
 - Commands allowed by the user's or project's settings can still change files.
 - In `auto` mode a classifier judges what would have prompted, including commands that write files or reach the web UI. `auto` mode also approves edits in working directories without the classifier, so those you added outside this repository are likely editable unchecked.
-- Session IDs are left out of MCP results, so an agent is not handed what it needs to act under another's role. A shell can still get them.
+- Session IDs are left out of MCP results, so an agent is not handed what it needs to act under another's role. A shell can still get them, and so can whoever reaches the web UI, which shows them with their folders. An ID lets one act under its role, the coder's included, and `claude --resume` its conversation.
 
 Project commands run unprompted and unsandboxed, and `auto` mode lifts prompts. So both are set only through the CLI and web UI, never MCP. Commands are also limited to characters that mean nothing to a shell or a permission rule.

@@ -87,7 +87,7 @@ func TestOpenCrew(t *testing.T) {
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "parent-token")
 
-		sessions := db.NewSessionStore(database)
+		sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
 		commands := db.NewCommandStore(database)
 		_, err = sessions.Register(1, types.RoleCoder, "coder-session", dir)
 		require.NoError(t, err)

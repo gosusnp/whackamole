@@ -40,6 +40,7 @@ export function ProjectDashboard() {
   const [notifications, setNotifications] = useState<Record<number, number>>({});
   const [taskEvents, setTaskEvents] = useState<TaskEvent[]>();
   const [findingEvents, setFindingEvents] = useState<TaskEvent[]>();
+  const [sessionEvents, setSessionEvents] = useState<TaskEvent[]>();
   const [isGameOpen, setIsGameOpen] = useState(false);
 
   const fetchProjects = useCallback(
@@ -100,6 +101,7 @@ export function ProjectDashboard() {
     handleProjectEvent,
     handleNotification,
     setFindingEvents,
+    setSessionEvents,
   );
 
   useEffect(() => {
@@ -177,6 +179,7 @@ export function ProjectDashboard() {
         projectName={project.name}
         taskEvents={taskEvents}
         findingEvents={findingEvents}
+        sessionEvents={sessionEvents}
       />
     ),
     extra: (

@@ -16,6 +16,7 @@ import { CleanupTasksDialog } from './CleanupTasksDialog';
 import { CrewSettingsDialog } from './CrewSettingsDialog';
 import { useDeletion } from '../contexts/DeletionContext';
 import { useFindingSummaries } from '../hooks/useFindingSummaries';
+import { useTaskSessions } from '../hooks/useTaskSessions';
 import type { Task, TaskEvent } from '../types';
 
 interface TaskListProps {
@@ -25,10 +26,19 @@ interface TaskListProps {
   taskEvents?: TaskEvent[];
   /** The tasks whose findings changed in one poll. */
   findingEvents?: TaskEvent[];
+  /** The tasks whose sessions changed in one poll. */
+  sessionEvents?: TaskEvent[];
 }
 
-export function TaskList({ projectId, projectName, taskEvents, findingEvents }: TaskListProps) {
+export function TaskList({
+  projectId,
+  projectName,
+  taskEvents,
+  findingEvents,
+  sessionEvents,
+}: TaskListProps) {
   const findings = useFindingSummaries(projectId, findingEvents);
+  const sessions = useTaskSessions(projectId, sessionEvents);
   const [fetchedTasks, setTasks] = useState<Task[]>([]);
   const { deletedIds, commitProject, getDeletion, getFailure } = useDeletion();
   const tasks = fetchedTasks.filter((t) => !deletedIds.has(t.id));
@@ -187,6 +197,11 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
               Couldn't load findings.
             </Text>
           )}
+          {sessions.unavailable && (
+            <Text muted small>
+              Couldn't load sessions.
+            </Text>
+          )}
         </Row>
         <Row gap={2} fullWidth={false}>
           {hasDoneTasks && (
@@ -218,6 +233,8 @@ export function TaskList({ projectId, projectName, taskEvents, findingEvents }: 
                 onEditingChange={handleEditingChange}
                 findingSummary={findings.summaries?.get(task.id)}
                 findingRevision={findings.revisions[task.id] ?? 0}
+                sessions={sessions.byTask?.get(task.id)}
+                sessionsFailed={sessions.failed}
               />
             </Column>
           ))}

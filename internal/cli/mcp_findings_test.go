@@ -32,7 +32,7 @@ func TestFindings(t *testing.T) {
 	taskID := float64(task.ID)
 	store := db.NewFindingStore(database, db.NewHistoryStore(database))
 
-	sessions := db.NewSessionStore(database)
+	sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
 	caller := callerSession{id: "reviewer-session", cwd: "/repo"}
 
 	call := func(handler server.ToolHandlerFunc, args map[string]any) (string, bool) {

@@ -181,7 +181,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	history := db.NewHistoryStore(database)
 	taskStore := db.NewTaskStore(database, history)
 	projectStore := db.NewProjectStore(database, history)
-	sessionStore := db.NewSessionStore(database)
+	sessionStore := db.NewSessionStore(database, history)
 
 	s.AddTool(mcp.NewTool("list_tasks",
 		mcp.WithDescription("List tasks for a project"),
