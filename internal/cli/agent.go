@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/gosusnp/whackamole/internal/db"
@@ -74,7 +73,7 @@ var agentLsCmd = &cobra.Command{
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "ROLE\tNAME\tSESSION ID\tFOLDER")
 		for _, c := range crew {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Role, c.SessionName, c.SessionID, c.Cwd)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Role, printableLine(c.SessionName), printableLine(string(c.SessionID)), printableLine(c.Cwd))
 		}
 		return w.Flush()
 	},
@@ -122,7 +121,7 @@ func printFindings(w io.Writer, taskID types.TaskID, findings []types.Finding) {
 
 	field := func(label, value string) {
 		if value != "" {
-			fmt.Fprintf(w, "  %s: %s\n", label, strings.ReplaceAll(value, "\n", "\n    "))
+			fmt.Fprintf(w, "  %s: %s\n", label, indented(value))
 		}
 	}
 	for _, f := range findings {
@@ -138,7 +137,7 @@ func printFindings(w io.Writer, taskID types.TaskID, findings []types.Finding) {
 		}
 		fmt.Fprintf(w, "\n%s %s: %s\n", f.ID, f.Kind, state)
 		field("Assignee", string(f.Assignee))
-		field("Where", f.Location)
+		field("Where", printableLine(f.Location))
 		field("What", f.What)
 		field("Assignee note", f.AssigneeNote)
 		field("Owner note", f.OwnerNote)

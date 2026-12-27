@@ -116,10 +116,22 @@ func TestUISecurityHeaders(t *testing.T) {
 	handler := newSecurityTestHandler(t)
 	for _, host := range []string{"localhost", "example.com"} {
 		rec := doRequest(handler, "GET", host, "/", nil)
-		assert.Equal(t, "frame-ancestors 'none'; img-src 'self'", rec.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, contentSecurityPolicy, rec.Header().Get("Content-Security-Policy"))
+		assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 		assert.Equal(t, "off", rec.Header().Get("X-DNS-Prefetch-Control"))
 		assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 	}
+}
+
+func TestUIRefusesLargeBody(t *testing.T) {
+	handler := newSecurityTestHandler(t)
+	body := `{"key":"mcp_instructions","value":"` + strings.Repeat("a", maxBodyMiB<<20) + `"}`
+	req := httptest.NewRequest("POST", "http://localhost/api/configs", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	assert.Contains(t, rec.Body.String(), "request body is too large")
 }
 
 func TestParseAllowedHosts(t *testing.T) {

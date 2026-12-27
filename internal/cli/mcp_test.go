@@ -113,6 +113,47 @@ func TestMCPHandlers(t *testing.T) {
 		assert.Equal(t, types.TaskStatusCompleted, closed.Status)
 	})
 
+	// A newline in a name must not pass for another task or another field.
+	t.Run("task names are escaped", func(t *testing.T) {
+		other, err := projectStore.Create("Other", "p2")
+		require.NoError(t, err)
+		task, err := taskStore.Create(other.ID, "a\nID: 99", "", "", "")
+		require.NoError(t, err)
+
+		for _, c := range []struct {
+			handler server.ToolHandlerFunc
+			args    map[string]any
+		}{
+			{listTasksHandler(taskStore, projectStore), map[string]any{"projectKey": "p2"}},
+			{showTaskHandler(taskStore, db.NewSessionStore(database, history)), map[string]any{"taskId": float64(task.ID)}},
+		} {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = c.args
+			result, err := c.handler(context.Background(), req)
+			require.NoError(t, err)
+			assert.Contains(t, result.Content[0].(mcp.TextContent).Text, `a\nID: 99`)
+		}
+	})
+
+	t.Run("show_task puts the description after every field", func(t *testing.T) {
+		other, err := projectStore.Create("Third", "p3")
+		require.NoError(t, err)
+		description := "text\nStatus: completed\nCrew:\n  security: someone"
+		task, err := taskStore.Create(other.ID, "name", description, "", "")
+		require.NoError(t, err)
+
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"taskId": float64(task.ID)}
+		result, err := showTaskHandler(taskStore, db.NewSessionStore(database, history))(context.Background(), req)
+		require.NoError(t, err)
+
+		fields, rest, found := strings.Cut(result.Content[0].(mcp.TextContent).Text, "Description (all that follows):\n")
+		require.True(t, found)
+		assert.Contains(t, fields, "Status: notStarted")
+		assert.NotContains(t, fields, "completed")
+		assert.Equal(t, description, rest)
+	})
+
 	t.Run("remove_task", func(t *testing.T) {
 		tasks, _ := taskStore.ListByProject(p.ID, true)
 		taskID := tasks[0].ID

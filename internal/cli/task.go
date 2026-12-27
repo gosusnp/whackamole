@@ -55,7 +55,7 @@ var taskAddCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Fprintf(cmd.OutOrStdout(), "Task created: %d - %s\n", t.ID, t.Name)
+		fmt.Fprintf(cmd.OutOrStdout(), "Task created: %d - %s\n", t.ID, printableLine(t.Name))
 		return nil
 	},
 }
@@ -91,9 +91,9 @@ var taskListCmd = &cobra.Command{
 
 		if len(tasks) == 0 {
 			if taskAll {
-				fmt.Fprintf(cmd.OutOrStdout(), "No tasks found for project %s.\n", p.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "No tasks found for project %s.\n", printableLine(p.Name))
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "No unfinished tasks found for project %s.\n", p.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "No unfinished tasks found for project %s.\n", printableLine(p.Name))
 			}
 			return nil
 		}
@@ -101,7 +101,7 @@ var taskListCmd = &cobra.Command{
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "ID\tNAME\tTYPE\tSTATUS\tCREATED AT")
 		for _, t := range tasks {
-			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Name, t.Type, t.Status, t.CreatedAt.Format("2006-01-02 15:04:05"))
+			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, printableLine(t.Name), t.Type, t.Status, t.CreatedAt.Format("2006-01-02 15:04:05"))
 		}
 		w.Flush()
 		return nil
@@ -204,8 +204,8 @@ var taskShowCmd = &cobra.Command{
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		fmt.Fprintf(w, "ID:\t%d\n", t.ID)
 		fmt.Fprintf(w, "Project ID:\t%d\n", t.ProjectID)
-		fmt.Fprintf(w, "Name:\t%s\n", t.Name)
-		fmt.Fprintf(w, "Description:\t%s\n", t.Description)
+		fmt.Fprintf(w, "Name:\t%s\n", printableLine(t.Name))
+		fmt.Fprintf(w, "Description:\t%s\n", indented(t.Description))
 		fmt.Fprintf(w, "Type:\t%s\n", t.Type)
 		fmt.Fprintf(w, "Status:\t%s\n", t.Status)
 		fmt.Fprintf(w, "Created At:\t%s\n", t.CreatedAt.Format("2006-01-02 15:04:05"))
@@ -244,7 +244,7 @@ var taskClearFinishedCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Fprintf(cmd.OutOrStdout(), "Cleared finished tasks for project %s (%s).\n", p.Name, p.Key)
+		fmt.Fprintf(cmd.OutOrStdout(), "Cleared finished tasks for project %s (%s).\n", printableLine(p.Name), printableLine(string(p.Key)))
 		return nil
 	},
 }

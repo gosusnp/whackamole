@@ -16,6 +16,11 @@ import (
 // The UI has no authentication: these checks and the loopback listeners are
 // what keep other machines and other web pages out.
 
+// contentSecurityPolicy keeps the page to what the UI itself serves. Inline
+// styles are allowed: Radix adds style elements while running.
+const contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
 
 // secureUIHandler refuses requests for unknown hosts (DNS rebinding) and
@@ -36,7 +41,8 @@ func secureUIHandler(next http.Handler, port int, allowedHosts []string) http.Ha
 	hosts := slices.Concat(loopbackHosts, allowedHosts)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; img-src 'self'")
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		// Looking up a link's hostname before any click can carry data out.
 		w.Header().Set("X-DNS-Prefetch-Control", "off")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -125,7 +131,7 @@ func listenLoopback(port int) ([]net.Listener, error) {
 
 // serve serves handler on all listeners until one of them fails.
 func serve(listeners []net.Listener, handler http.Handler) error {
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	defer func() { _ = server.Close() }()
 
 	errs := make(chan error, len(listeners))

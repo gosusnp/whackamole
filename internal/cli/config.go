@@ -36,8 +36,8 @@ var configShowCmd = &cobra.Command{
 			// Reported, not returned: this command is for finding out what is wrong.
 			choice.source = err.Error()
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "project: %s\n", choice.key)
-		fmt.Fprintf(cmd.OutOrStdout(), "project source: %s\n", choice.source)
+		fmt.Fprintf(cmd.OutOrStdout(), "project: %s\n", printableLine(choice.key))
+		fmt.Fprintf(cmd.OutOrStdout(), "project source: %s\n", printableLine(choice.source))
 	},
 }
 
@@ -99,7 +99,7 @@ var configListCmd = &cobra.Command{
 		}
 
 		for _, c := range configs {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", c.Key, c.Value)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", printableLine(string(c.Key)), indented(c.Value))
 		}
 		return nil
 	},

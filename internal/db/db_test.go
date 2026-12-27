@@ -6,6 +6,7 @@ package db
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -41,6 +42,45 @@ func TestOpenCreatesDirectory(t *testing.T) {
 	// Check if file was created
 	_, err = os.Stat(dbPath)
 	assert.NoError(t, err)
+}
+
+func TestOpenCreatesPrivateDatabase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix file modes")
+	}
+	dir := filepath.Join(t.TempDir(), "data")
+	path := filepath.Join(dir, "test.db")
+	database, err := Open(path)
+	require.NoError(t, err)
+	defer database.Close()
+
+	assertMode(t, 0o700, dir)
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		assertMode(t, 0o600, p)
+	}
+}
+
+func TestRestrict(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix file modes")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.db")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	require.NoError(t, os.Chmod(dir, 0o755))
+	require.NoError(t, os.Chmod(path, 0o644))
+
+	Restrict(path) // the WAL files are missing, which is no failure
+
+	assertMode(t, 0o700, dir)
+	assertMode(t, 0o600, path)
+}
+
+func assertMode(t *testing.T, want os.FileMode, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, want, info.Mode().Perm(), path)
 }
 
 func TestOpenSetsWALMode(t *testing.T) {

@@ -25,9 +25,10 @@ var migrationsFS embed.FS
 // Open opens a connection to the SQLite database at path.
 // If the database does not exist, it will be created and migrated.
 // If the directory for the database does not exist, it will be created.
+// What it creates is private to the user.
 func Open(path string) (*sql.DB, error) {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("failed to create database directory: %w", err)
 	}
 
@@ -35,6 +36,7 @@ func Open(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	createPrivate(path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
@@ -59,6 +61,31 @@ func Open(path string) (*sql.DB, error) {
 	}
 
 	return db, nil
+}
+
+// createPrivate creates a missing database file as private to the user, which
+// SQLite would not. It gives the WAL files the same mode. A failure is left for
+// SQLite to report.
+func createPrivate(path string) {
+	// O_EXCL: closing an open database file would drop the process's locks on it.
+	if f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+		_ = f.Close()
+	}
+}
+
+// Restrict takes from other users any access to the database at path and to its
+// folder, which must be whack's own. It does what it can: the database stays
+// usable if a mode cannot be changed.
+func Restrict(path string) {
+	for _, p := range []string{filepath.Dir(path), path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if mode := info.Mode(); mode.Perm()&0o077 != 0 {
+			_ = os.Chmod(p, mode&^0o077)
+		}
+	}
 }
 
 // dataSourceName returns path as a file URI with the connection options. The path

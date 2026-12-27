@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -203,8 +204,14 @@ func checkConfig(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		// The usage text would bury the error.
 		cmd.SilenceUsage = true
+		return err
 	}
-	return err
+	// Older versions created it readable by others. Only the default one: the
+	// folder of another may be shared on purpose.
+	if path := getDBPath(cmd); defaultDBPath != "" && filepath.Clean(path) == defaultDBPath {
+		db.Restrict(path)
+	}
+	return nil
 }
 
 func getDBPath(cmd *cobra.Command) string {

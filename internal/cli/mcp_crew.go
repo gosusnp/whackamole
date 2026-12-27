@@ -62,11 +62,34 @@ var checkerTools = []string{
 	"mcp__whackamole__update_finding",
 }
 
-// checkerDeniedGit are common git subcommands that change the files, the index
-// or the history, or publish them. The list is not complete.
+// checkerDeniedGit are common git subcommands that change the files, the index,
+// the history or the configuration, or publish them. Of branch, tag, remote,
+// reflog and worktree only changing forms are named, as checkers list with them.
+// config is denied whole, reads included. The list is not complete.
+//
+// A rule's * spans spaces, so a verb after options also matches a command that
+// merely ends in or holds its word, such as git -C x diff -- config.
 var checkerDeniedGit = []string{
 	"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
 	"push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch",
+	"config", "filter-branch", "gc", "update-ref",
+	"branch -c", "branch -C", "branch -d", "branch -D", "branch -f", "branch -m", "branch -M",
+	"branch --delete", "branch --force", "branch --move",
+	"branch --edit-description", "branch --unset-upstream",
+	"reflog delete", "reflog drop", "reflog expire",
+	"remote add", "remote remove", "remote rename", "remote rm",
+	"remote set-branches", "remote set-head", "remote set-url",
+	"tag -d", "tag -f", "tag --delete", "tag --force",
+	"worktree add", "worktree move", "worktree prune", "worktree remove",
+}
+
+// checkerDeniedGitAttached are options whose value may be written against them,
+// such as -uorigin/main.
+var checkerDeniedGitAttached = []string{"branch -u", "branch --set-upstream-to"}
+
+// attachedRules is gitRules for checkerDeniedGitAttached.
+func attachedRules(prefix string) []string {
+	return []string{"Bash(git " + prefix + "*)", "Bash(git -* " + prefix + "*)"}
 }
 
 // gitRules returns the permission rules matching the git subcommand verb, with
@@ -108,6 +131,9 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 		"mcp__whackamole__close_task", "mcp__whackamole__remove_task", deniedWhack, deniedGitOutput)
 	for _, verb := range checkerDeniedGit {
 		deny = append(deny, gitRules(verb)...)
+	}
+	for _, prefix := range checkerDeniedGitAttached {
+		deny = append(deny, attachedRules(prefix)...)
 	}
 
 	allow := slices.Clone(checkerTools)

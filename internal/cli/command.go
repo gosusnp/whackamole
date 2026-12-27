@@ -89,7 +89,7 @@ var projectCommandListCmd = &cobra.Command{
 			fmt.Fprintln(w, "COMMAND\tROLES\tDESCRIPTION")
 			var failed []string
 			for _, c := range commands {
-				fmt.Fprintf(w, "%s\t%s\t%s\n", c.Command, roleNames(c.Roles), c.Description)
+				fmt.Fprintf(w, "%s\t%s\t%s\n", printableLine(string(c.Command)), printableLine(roleNames(c.Roles)), printableLine(c.Description))
 				if err := db.CheckCommand(c); err != nil {
 					failed = append(failed, fmt.Sprintf("Not used: %q: %v", c.Command, err))
 				}
@@ -98,7 +98,7 @@ var projectCommandListCmd = &cobra.Command{
 				return err
 			}
 			for _, line := range failed {
-				fmt.Fprintln(cmd.OutOrStdout(), line)
+				fmt.Fprintln(cmd.OutOrStdout(), printableLine(line))
 			}
 			return warnNoDirectory(cmd.OutOrStdout(), database, p)
 		})

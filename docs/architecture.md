@@ -65,7 +65,7 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 
 ### Trust Model
 
-`whack` starts checkers in permission mode `default`, or `auto` if the user sets their project to it and the directory is allowed, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools (including `report_done`), and web search for `security`, are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, setting steps, the `whack` CLI and common git subcommands that change files or history, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
+`whack` starts checkers in permission mode `default`, or `auto` if the user sets their project to it and the directory is allowed, whatever the user's `defaultMode`, with its own permission settings ([`mcp_crew.go`](../internal/cli/mcp_crew.go)): the review tools (including `report_done`), and web search for `security`, are pre-approved; editing any worktree that existed when the session was started or woken, changing, closing or removing tasks, setting steps, the `whack` CLI and common git subcommands that change files, history or configuration, or publish them, are denied. The coder's session is not started by `whack`, and gets only the `whack` deny rule, through `install-claude-code`.
 
 Agents finish a task only with `close_task`, because clearing finished tasks deletes them for good. It and `remove_task` carry `anthropic/requiresUserInteraction`, so that Claude Code asks the user on every call, without a settings rule to install.
 

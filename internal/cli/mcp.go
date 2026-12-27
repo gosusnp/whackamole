@@ -281,7 +281,7 @@ func listTasksHandler(taskStore *db.TaskStore, projectStore *db.ProjectStore) fu
 
 		var result string
 		for _, t := range tasks {
-			result += fmt.Sprintf("ID: %d, Name: %s, Status: %s, Type: %s\n", t.ID, t.Name, t.Status, t.Type)
+			result += fmt.Sprintf("ID: %d, Name: %s, Status: %s, Type: %s\n", t.ID, printableLine(t.Name), t.Status, t.Type)
 		}
 
 		return mcp.NewToolResultText(result), nil
@@ -317,8 +317,8 @@ func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) fun
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		result := fmt.Sprintf("ID: %d\nProject ID: %d\nName: %s\nDescription: %s\nType: %s\nStatus: %s\nCreated At: %s\nUpdated At: %s\n",
-			t.ID, t.ProjectID, t.Name, t.Description, t.Type, t.Status, t.CreatedAt, t.UpdatedAt)
+		result := fmt.Sprintf("ID: %d\nProject ID: %d\nName: %s\nType: %s\nStatus: %s\nCreated At: %s\nUpdated At: %s\n",
+			t.ID, t.ProjectID, printableLine(t.Name), t.Type, t.Status, t.CreatedAt, t.UpdatedAt)
 
 		crew, err := sessionStore.List(t.ID)
 		if err != nil {
@@ -331,6 +331,10 @@ func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) fun
 				result += fmt.Sprintf("  %s: %s\n", c.Role, c.SessionName)
 			}
 		}
+
+		// Last, so that its lines cannot pass for the fields above. Not indented:
+		// an agent may write it back.
+		result += "Description (all that follows):\n" + t.Description
 
 		return mcp.NewToolResultText(result), nil
 	}

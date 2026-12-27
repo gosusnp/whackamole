@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -149,6 +150,46 @@ func configTest(t *testing.T) (home, dir string, run func(...string) (string, er
 		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
 	}
 	return home, dir, run, write
+}
+
+// Only the default database is restricted: the folder of another may be shared.
+func TestConfigRestrictsOnlyTheDefaultDatabase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix file modes")
+	}
+	_, _, run, write := configTest(t)
+	// The test database of another test must not stand in for the default.
+	useDatabase(t, "")
+	rootCmd.PersistentFlags().Lookup("database").Changed = false
+	modes := func(path string) (folder, file os.FileMode) {
+		dirInfo, err := os.Stat(filepath.Dir(path))
+		require.NoError(t, err)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		return dirInfo.Mode().Perm(), info.Mode().Perm()
+	}
+	share := func(path string) {
+		write(path, "")
+		require.NoError(t, os.Chmod(filepath.Dir(path), 0o755))
+		require.NoError(t, os.Chmod(path, 0o644))
+	}
+
+	other := filepath.Join(t.TempDir(), "other.db")
+	share(other)
+	share(defaultDBPath)
+
+	_, err := run("project", "list", "--database", other)
+	require.NoError(t, err)
+	folder, file := modes(other)
+	assert.Equal(t, []os.FileMode{0o755, 0o644}, []os.FileMode{folder, file})
+
+	flag := rootCmd.PersistentFlags().Lookup("database")
+	require.NoError(t, flag.Value.Set(""))
+	flag.Changed = false
+	_, err = run("project", "list")
+	require.NoError(t, err)
+	folder, file = modes(defaultDBPath)
+	assert.Equal(t, []os.FileMode{0o700, 0o600}, []os.FileMode{folder, file})
 }
 
 func TestConfigRefusesFolderFile(t *testing.T) {

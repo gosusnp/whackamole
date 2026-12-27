@@ -39,7 +39,7 @@ var projectAddCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Fprintf(cmd.OutOrStdout(), "Project created: %s (%s)\n", p.Name, p.Key)
+		fmt.Fprintf(cmd.OutOrStdout(), "Project created: %s (%s)\n", printableLine(p.Name), p.Key)
 		return nil
 	},
 }
@@ -69,7 +69,7 @@ var projectListCmd = &cobra.Command{
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "KEY\tNAME\tCREATED AT")
 		for _, p := range projects {
-			fmt.Fprintf(w, "%s\t%s\t%s\n", p.Key, p.Name, p.CreatedAt.Format("2006-01-02 15:04:05"))
+			fmt.Fprintf(w, "%s\t%s\t%s\n", printableLine(string(p.Key)), printableLine(p.Name), p.CreatedAt.Format("2006-01-02 15:04:05"))
 		}
 		w.Flush()
 		return nil
@@ -128,8 +128,8 @@ var projectShowCmd = &cobra.Command{
 
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 		fmt.Fprintf(w, "ID:\t%d\n", p.ID)
-		fmt.Fprintf(w, "Key:\t%s\n", p.Key)
-		fmt.Fprintf(w, "Name:\t%s\n", p.Name)
+		fmt.Fprintf(w, "Key:\t%s\n", printableLine(string(p.Key)))
+		fmt.Fprintf(w, "Name:\t%s\n", printableLine(p.Name))
 		fmt.Fprintf(w, "Created At:\t%s\n", p.CreatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Updated At:\t%s\n", p.UpdatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p.CheckerAutoMode))
@@ -145,7 +145,7 @@ var projectShowCmd = &cobra.Command{
 			if i == 0 {
 				label = "Allowed Directories:"
 			}
-			fmt.Fprintf(w, "%s\t%s\n", label, path)
+			fmt.Fprintf(w, "%s\t%s\n", label, printableLine(string(path)))
 		}
 		w.Flush()
 		return nil

@@ -111,9 +111,19 @@ func writeError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), status)
 }
 
+// maxBodyMiB limits a request body, far above what the UI sends.
+const maxBodyMiB = 10
+
 // decodeJSON reads the request body into value, or answers why it cannot.
 func decodeJSON(w http.ResponseWriter, r *http.Request, value any) bool {
-	if err := json.NewDecoder(r.Body).Decode(value); err != nil {
+	body := http.MaxBytesReader(w, r.Body, maxBodyMiB<<20)
+	if err := json.NewDecoder(body).Decode(value); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			msg := fmt.Sprintf("request body is too large (limit %d MiB)", maxBodyMiB)
+			http.Error(w, msg, http.StatusRequestEntityTooLarge)
+			return false
+		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}

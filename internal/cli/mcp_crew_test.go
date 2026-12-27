@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -657,8 +659,20 @@ func TestCheckerSettings(t *testing.T) {
 		for _, verb := range []string{
 			"add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
 			"push", "rebase", "reset", "restore", "revert", "rm", "stash", "switch",
+			"config", "filter-branch", "gc", "update-ref",
+			"branch -c", "branch -C", "branch -d", "branch -D", "branch -f", "branch -m", "branch -M",
+			"branch --delete", "branch --force", "branch --move",
+			"branch --edit-description", "branch --unset-upstream",
+			"reflog delete", "reflog drop", "reflog expire",
+			"remote add", "remote remove", "remote rename", "remote rm",
+			"remote set-branches", "remote set-head", "remote set-url",
+			"tag -d", "tag -f", "tag --delete", "tag --force",
+			"worktree add", "worktree move", "worktree prune", "worktree remove",
 		} {
 			want = append(want, "Bash(git "+verb+" *)", "Bash(git -* "+verb+")", "Bash(git -* "+verb+" *)")
+		}
+		for _, prefix := range []string{"branch -u", "branch --set-upstream-to"} {
+			want = append(want, "Bash(git "+prefix+"*)", "Bash(git -* "+prefix+"*)")
 		}
 		assert.Equal(t, want, deny[9:])
 	})
@@ -706,6 +720,47 @@ func TestCheckerSettings(t *testing.T) {
 		_, deny := rules(t, link)
 		assert.Contains(t, deny, "Edit(/"+dir+"/**)")
 	})
+}
+
+// The deny rules must leave a checker the git commands that only list.
+func TestGitRulesLeaveListing(t *testing.T) {
+	// As Claude Code matches: * is any text, and a single trailing " *" is optional.
+	matches := func(rule, command string) bool {
+		pattern := strings.TrimSuffix(strings.TrimPrefix(rule, "Bash("), ")")
+		expr := strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, ".*")
+		if strings.Count(pattern, "*") == 1 {
+			if rest, ok := strings.CutSuffix(expr, " .*"); ok {
+				expr = rest + "( .*)?"
+			}
+		}
+		return regexp.MustCompile("^" + expr + "$").MatchString(command)
+	}
+	denied := func(command string) bool {
+		var rules []string
+		for _, verb := range checkerDeniedGit {
+			rules = append(rules, gitRules(verb)...)
+		}
+		for _, prefix := range checkerDeniedGitAttached {
+			rules = append(rules, attachedRules(prefix)...)
+		}
+		return slices.ContainsFunc(rules, func(rule string) bool { return matches(rule, command) })
+	}
+
+	for _, command := range []string{
+		"git branch", "git branch -a", "git branch --contains HEAD", "git tag", "git tag -l", "git remote -v",
+		"git branch -vv", "git remote show origin", "git remote get-url origin", "git reflog", "git reflog show", "git worktree list", "git -C /repo branch --list", "git diff HEAD",
+	} {
+		assert.False(t, denied(command), command)
+	}
+	for _, command := range []string{
+		"git branch -D old", "git -C /repo branch --delete old", "git tag -d v1", "git remote set-url origin x",
+		"git worktree remove ../x", "git reflog expire --all",
+		"git branch -u origin/x", "git branch -uorigin/x", "git branch --set-upstream-to=origin/x",
+		"git -C /repo branch --set-upstream-to origin/x", "git branch --unset-upstream", "git branch --edit-description",
+		"git remote set-head origin -a", "git -C /repo remote set-branches origin main", "git config user.name x", "git gc",
+	} {
+		assert.True(t, denied(command), command)
+	}
 }
 
 func TestEditRule(t *testing.T) {

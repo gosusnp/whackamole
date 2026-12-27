@@ -47,7 +47,7 @@ var projectDirAddCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Added to %s: %s\n", p.Key, added)
+			fmt.Fprintf(cmd.OutOrStdout(), "Added to %s: %s\n", p.Key, printableLine(string(added)))
 			printAddedUse(cmd.OutOrStdout(), database, p.Key, added)
 			fmt.Fprintln(cmd.OutOrStdout(), "Checkers started or woken from now on in it, or in a directory inside it, "+
 				"get the project's commands and checker mode.")
@@ -71,7 +71,7 @@ var projectDirListCmd = &cobra.Command{
 				return nil
 			}
 			for _, path := range paths {
-				fmt.Fprintln(cmd.OutOrStdout(), path)
+				fmt.Fprintln(cmd.OutOrStdout(), printableLine(string(path)))
 			}
 			return nil
 		})
@@ -92,7 +92,7 @@ var projectDirRmCmd = &cobra.Command{
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Removed from %s: %s\n", p.Key, removed)
+			fmt.Fprintf(cmd.OutOrStdout(), "Removed from %s: %s\n", p.Key, printableLine(string(removed)))
 			fmt.Fprintf(cmd.OutOrStdout(), "It no longer makes %s the project there, unless a listed parent does.\n", p.Key)
 			fmt.Fprintln(cmd.OutOrStdout(), "Running checkers keep their permissions until stopped and woken.")
 			return nil
