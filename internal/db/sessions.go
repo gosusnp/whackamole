@@ -26,7 +26,8 @@ func NewSessionStore(db *sql.DB, history *HistoryStore) *SessionStore {
 
 // Register records sessionID as holding role on a task. A role held by another
 // session is refused until the user releases it, or open_crew moves it with
-// Replace or ReleaseHolder. A session holds at most one role per task.
+// Replace or ReleaseHolder. A session holds at most one role per task, and one
+// that holds a checker role cannot register on another task.
 func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID types.SessionID, cwd string) (*types.Session, error) {
 	role, err := types.ParseRole(string(role))
 	if err != nil {
@@ -57,7 +58,16 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("failed to check role: %w", err)
 	}
-	if err == nil && holder != sessionID {
+	held := err == nil
+	// Registering a held role again grants nothing. Checked before the holder
+	// refusal, which would send a checker to ask the user to free a role on a
+	// task it has no business with.
+	if holder != sessionID {
+		if err := checkNotCheckerElsewhere(tx, taskID, sessionID); err != nil {
+			return nil, err
+		}
+	}
+	if held && holder != sessionID {
 		return nil, fmt.Errorf("another session is already the %s of task %d. Do not release it yourself: "+
 			"ask the user, who can run `whack agent release %d %s`", role, taskID, taskID, role)
 	}
@@ -268,6 +278,25 @@ func checkNoOtherRole(q rowQuerier, taskID types.TaskID, role types.Role, sessio
 		taskID, sessionID, role).Scan(&held)
 	if err == nil {
 		return fmt.Errorf("this session is already the %s of task %d", held, taskID)
+	}
+	if err != sql.ErrNoRows {
+		return fmt.Errorf("failed to check session: %w", err)
+	}
+	return nil
+}
+
+// checkNotCheckerElsewhere rejects a session that holds a checker role on
+// another task, as checkers are pre-approved to register. A coder may work on
+// several tasks.
+func checkNotCheckerElsewhere(q rowQuerier, taskID types.TaskID, sessionID types.SessionID) error {
+	var held types.Role
+	var heldTask types.TaskID
+	err := q.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role != ? AND task_id != ? ORDER BY task_id",
+		sessionID, types.RoleCoder, taskID).Scan(&held, &heldTask)
+	if err == nil {
+		return fmt.Errorf("this session is the %s of task %d, and a checker cannot take a role on another task. "+
+			"Do not release it yourself: tell the user, who can use a new session for task %d, "+
+			"or free this one with `whack agent release %d %s`", held, heldTask, taskID, heldTask, held)
 	}
 	if err != sql.ErrNoRows {
 		return fmt.Errorf("failed to check session: %w", err)

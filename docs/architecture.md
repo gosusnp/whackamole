@@ -56,7 +56,7 @@ The database holds the agent content and project commands, so a cloned repo must
 
 A task's **coder** session can bring in checking sessions with the `open_crew` MCP tool, which reuses, wakes or starts a Claude Code session per role.
 
-- **Roles:** each session registers for one role on a task. A held role cannot be taken over. The user can release it, and `open_crew` moves a checker's role to the session that continues or replaces it.
+- **Roles:** each session registers for one role on a task. A held role cannot be taken over, and a session holding a checker role cannot register on another task. The user can release it, and `open_crew` moves a checker's role to the session that continues or replaces it.
 - **Waking:** `claude --resume` with flags continues a stopped session in a copy under a new ID. `open_crew` passes them anyway, as without them the checker keeps the permissions it started with.
 - **Plan:** the coder's steps, and who was consulted or is to review, for the user to follow. `open_crew` and the reviewers record the agents' part. It gates nothing, and "done" is the agent's own claim.
 - **Findings:** review results, stored per task. `FindingStore` decides who may change what. Unclosed findings block deleting or cleaning up their task, but deleting the project removes them.

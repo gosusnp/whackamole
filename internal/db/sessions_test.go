@@ -136,6 +136,49 @@ func (s *SessionStoreTestSuite) TestOneRolePerSession() {
 	s.ErrorContains(err, "already the coder")
 }
 
+func (s *SessionStoreTestSuite) TestCheckerStaysOnItsTask() {
+	other, err := s.taskStore.Create(s.task.ProjectID, "Other", "", "", "")
+	s.Require().NoError(err)
+	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.Require().NoError(err)
+	// The role on the other task is taken: the refusal must not point at it.
+	_, err = s.store.Register(other.ID, types.RoleCoder, "c2", "")
+	s.Require().NoError(err)
+	before := s.sessionEvents()
+
+	for _, role := range []types.Role{types.RoleReviewer, types.RoleSecurity, types.RoleCoder} {
+		_, err = s.store.Register(other.ID, role, "r1", "")
+		s.ErrorContains(err, "this session is the reviewer of task 1", role)
+		s.ErrorContains(err, "whack agent release 1 reviewer", role)
+	}
+	crew, err := s.store.List(other.ID)
+	s.NoError(err)
+	s.Len(crew, 1)
+	s.Equal(before, s.sessionEvents())
+
+	// It can still register again on its own task.
+	_, err = s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
+	s.NoError(err)
+}
+
+func (s *SessionStoreTestSuite) TestCoderCanWorkOnOtherTasks() {
+	other, err := s.taskStore.Create(s.task.ProjectID, "Other", "", "", "")
+	s.Require().NoError(err)
+	third, err := s.taskStore.Create(s.task.ProjectID, "Third", "", "", "")
+	s.Require().NoError(err)
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
+	s.Require().NoError(err)
+
+	_, err = s.store.Register(other.ID, types.RoleCoder, "c1", "")
+	s.NoError(err)
+	_, err = s.store.Register(third.ID, types.RoleReviewer, "c1", "")
+	s.NoError(err)
+
+	// The instructions have it register again to get its rules back.
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, "c1", "")
+	s.NoError(err)
+}
+
 func (s *SessionStoreTestSuite) TestRegisterValidation() {
 	_, err := s.store.Register(s.task.ID, "bogus", "s1", "")
 	s.ErrorContains(err, "invalid role")

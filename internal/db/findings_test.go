@@ -46,14 +46,14 @@ func (s *FindingStoreTestSuite) SetupTest() {
 	s.project, err = s.projectStore.Create("Test Project", "tp1")
 	s.Require().NoError(err)
 	s.task = s.newTask()
-	s.register(s.task.ID)
+	s.register(s.task.ID, reviewerSession)
 }
 
-func (s *FindingStoreTestSuite) register(taskID types.TaskID) {
+func (s *FindingStoreTestSuite) register(taskID types.TaskID, reviewer types.SessionID) {
 	sessions := NewSessionStore(s.db, NewHistoryStore(s.db))
 	_, err := sessions.Register(taskID, types.RoleCoder, coderSession, "")
 	s.Require().NoError(err)
-	_, err = sessions.Register(taskID, types.RoleReviewer, reviewerSession, "")
+	_, err = sessions.Register(taskID, types.RoleReviewer, reviewer, "")
 	s.Require().NoError(err)
 }
 
@@ -98,8 +98,8 @@ func (s *FindingStoreTestSuite) TestAddNumbersPerTaskAndKind() {
 	s.Equal(types.FindingID("N1"), nit.ID)
 
 	other := s.newTask()
-	s.register(other.ID)
-	f, err := s.store.Add(other.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", SessionID: reviewerSession})
+	s.register(other.ID, "other-reviewer-session")
+	f, err := s.store.Add(other.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", SessionID: "other-reviewer-session"})
 	s.NoError(err)
 	s.Equal(types.FindingID("B1"), f.ID)
 }
@@ -314,7 +314,8 @@ func (s *FindingStoreTestSuite) TestUnregisteredRoleCannotWrite() {
 	_, err := s.store.Add(other.ID, in)
 	s.ErrorContains(err, "call register_session")
 
-	s.register(other.ID)
+	s.register(other.ID, "other-reviewer-session")
+	in.SessionID = "other-reviewer-session"
 	f, err := s.store.Add(other.ID, in)
 	s.Require().NoError(err)
 
