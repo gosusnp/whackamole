@@ -78,33 +78,14 @@ func (s *ConfigStoreTestSuite) TestGetConfigs() {
 
 	configs, err := s.store.GetConfigs()
 	s.NoError(err)
-	// At least 2 configs: local_md_template (default) and mcp_instructions
-	s.GreaterOrEqual(len(configs), 2)
-
-	found := false
-	for _, c := range configs {
-		if c.Key == key1 {
-			found = true
-			break
-		}
-	}
-	s.True(found)
+	s.Require().Len(configs, 1)
+	s.Equal(key1, configs[0].Key)
 }
 
 func (s *ConfigStoreTestSuite) TestGetConfigsInitial() {
 	configs, err := s.store.GetConfigs()
 	s.NoError(err)
-	// Should have default local_md_template
-	s.Len(configs, 1)
-	s.Equal(types.ConfigKeyLocalMDTemplate, configs[0].Key)
-}
-
-func (s *ConfigStoreTestSuite) TestDefaultLocalMDTemplate() {
-	config, err := s.store.GetConfig(types.ConfigKeyLocalMDTemplate)
-	s.NoError(err)
-	s.NotNil(config)
-	s.Contains(config.Value, "$PROJECT_KEY")
-	s.Contains(config.Value, "whackAmole project key")
+	s.Empty(configs)
 }
 
 func (s *ConfigStoreTestSuite) TestUpdateConfigValidation() {

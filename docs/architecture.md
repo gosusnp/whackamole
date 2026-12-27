@@ -47,7 +47,7 @@ Agents write text the UI shows, so showing it must not send anything out: images
 | :--- | :--- |
 | `~/.whackamole.yaml` | Client settings: default project |
 | `project_directories` table | Which project a directory is for, over that default |
-| `global_config` table | Content for agents: `mcp_instructions`, `local_md_template` |
+| `global_config` table | Content for agents: `mcp_instructions` |
 
 The database path comes only from `--database`: it holds the agent content and project commands, so a cloned repo must not choose it. Nor may it choose the project: a `project` in `./.whackamole.yaml` is refused.
 

@@ -48,8 +48,7 @@ func TestUIAPI(t *testing.T) {
 		var configs []types.GlobalConfig
 		err = json.NewDecoder(resp.Body).Decode(&configs)
 		require.NoError(t, err)
-		assert.Len(t, configs, 1)
-		assert.Equal(t, types.ConfigKeyLocalMDTemplate, configs[0].Key)
+		assert.Empty(t, configs)
 	})
 
 	t.Run("StaticFiles", func(t *testing.T) {
@@ -285,16 +284,9 @@ func TestUIAPI(t *testing.T) {
 		var configs []types.GlobalConfig
 		err = json.NewDecoder(resp.Body).Decode(&configs)
 		require.NoError(t, err)
-		assert.GreaterOrEqual(t, len(configs), 2)
-
-		found := false
-		for _, conf := range configs {
-			if conf.Key == types.ConfigKeyMCPInstructions {
-				assert.Equal(t, "Test Value", conf.Value)
-				found = true
-			}
-		}
-		assert.True(t, found, "mcp_instructions should be in the list")
+		require.Len(t, configs, 1)
+		assert.Equal(t, types.ConfigKeyMCPInstructions, configs[0].Key)
+		assert.Equal(t, "Test Value", configs[0].Value)
 	})
 
 	t.Run("InvalidConfigKey", func(t *testing.T) {

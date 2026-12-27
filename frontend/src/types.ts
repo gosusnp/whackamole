@@ -48,7 +48,7 @@ export interface TaskAgent {
   review?: 'expected' | 'asked' | 'done';
 }
 
-export type GlobalConfigKey = 'mcp_instructions' | 'local_md_template';
+export type GlobalConfigKey = 'mcp_instructions';
 
 export interface GlobalConfig {
   key: GlobalConfigKey;

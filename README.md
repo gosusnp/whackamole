@@ -130,9 +130,13 @@ The web UI does the same under **Crew settings**, where you can also edit a comm
 
 ```bash
 whack config set mcp_instructions "..."    # added to what agents are told when they connect
-whack config set local_md_template '...'   # $PROJECT_KEY is replaced by the project key; keep the single quotes
-whack config write-local-mds               # writes it into CLAUDE.local.md and GEMINI.local.md here
 ```
+
+**Upgrading:** `config write-local-mds` and `local_md_template` are gone. The new version deletes the stored template the first time it opens the database, including when an agent starts `whack mcp`, and older versions can't open the database afterwards. To keep the template, copy it from `whack config list` before upgrading. Files already written are left as they are. To move off them:
+
+1. Run `whack project dir add <key>` in each directory that had them, and in git worktrees outside those. This also applies the project's [commands](#-project-commands) and `auto` mode there.
+2. Add any rules of your own to `mcp_instructions`, which every agent session gets. `config set` replaces the whole value, and `$PROJECT_KEY` is not replaced there.
+3. If your client shows agents the MCP server's instructions, delete the `whackAmole-start` to `whackAmole-end` block from `CLAUDE.local.md` and `GEMINI.local.md`. If not, keep the block and edit it by hand.
 
 ---
 

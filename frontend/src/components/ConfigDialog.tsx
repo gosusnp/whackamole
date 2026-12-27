@@ -16,7 +16,6 @@ import type { GlobalConfig } from '../types';
 export function ConfigDialog() {
   const [open, setOpen] = useState(false);
   const [mcpInstructions, setMcpInstructions] = useState('');
-  const [localMDTemplate, setLocalMDTemplate] = useState('');
   const [saving, setSaving] = useState(false);
   // Save is allowed only once the current values are known, or it would overwrite them.
   const [loaded, setLoaded] = useState(false);
@@ -42,8 +41,6 @@ export function ConfigDialog() {
       if (isSuperseded()) return;
       const mcp = data.find((c) => c.key === 'mcp_instructions');
       setMcpInstructions(mcp?.value ?? '');
-      const template = data.find((c) => c.key === 'local_md_template');
-      setLocalMDTemplate(template?.value ?? '');
       setLoaded(true);
     } catch (err) {
       if (isSuperseded()) return;
@@ -55,7 +52,7 @@ export function ConfigDialog() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res1 = await fetch('/api/configs', {
+      const res = await fetch('/api/configs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -64,21 +61,10 @@ export function ConfigDialog() {
         }),
       });
 
-      const res2 = await fetch('/api/configs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          key: 'local_md_template',
-          value: localMDTemplate,
-        }),
-      });
-
-      if (res1.ok && res2.ok) {
+      if (res.ok) {
         setOpen(false);
       } else {
-        const err1 = !res1.ok ? await res1.text() : '';
-        const err2 = !res2.ok ? await res2.text() : '';
-        console.error('Failed to save config', err1, err2);
+        console.error('Failed to save config', await res.text());
       }
     } catch (err) {
       console.error('Failed to save config', err);
@@ -116,23 +102,6 @@ export function ConfigDialog() {
                 placeholder="Enter instructions for the agent..."
                 value={mcpInstructions}
                 onValueChange={(val) => setMcpInstructions(val)}
-                rows={10}
-              />
-            </Column>
-
-            <Column>
-              <Text bold>Local MD Template</Text>
-              <Text small muted className="text-lead">
-                Content for CLAUDE.local.md and GEMINI.local.md files. Use $PROJECT_KEY for the
-                project key replacement.
-              </Text>
-              <TextArea
-                placeholder="## whackAmole task management
-
-- Project key is $PROJECT_KEY
-..."
-                value={localMDTemplate}
-                onValueChange={(val) => setLocalMDTemplate(val)}
                 rows={10}
               />
             </Column>
