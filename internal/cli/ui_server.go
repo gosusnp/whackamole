@@ -27,7 +27,7 @@ var loopbackHosts = []string{"localhost", "127.0.0.1", "::1"}
 // cross-origin writes, forbids framing the UI, and limits what the page can
 // make the browser fetch.
 // GET, HEAD and OPTIONS are not checked for origin, so those routes must not
-// change state.
+// change state (docs/architecture.md, Web UI, has the one exception).
 func secureUIHandler(next http.Handler, port int, allowedHosts []string) http.Handler {
 	crossOrigin := http.NewCrossOriginProtection()
 	crossOrigin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

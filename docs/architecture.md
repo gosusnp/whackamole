@@ -37,7 +37,7 @@ The UI has no authentication. What keeps others out ([`ui_server.go`](../interna
 
 - it listens on loopback only
 - unknown `Host` headers are refused (DNS rebinding)
-- cross-origin writes are refused. `GET` routes are not checked, so they must not change state.
+- cross-origin writes are refused. `GET` routes are not checked, so they must not change state. The exception is `/api/history`, which [purges old rows](#change-feed): another origin can only trigger a purge that would happen anyway.
 
 Agents write text the UI shows, so showing it must not send anything out: images are neither rendered nor allowed by the Content-Security-Policy, and DNS prefetching of links is off.
 
