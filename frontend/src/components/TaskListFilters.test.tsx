@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/preact';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/preact';
 import { TaskList } from './TaskList';
 import { matchesFilter, NO_FILTER } from './TaskFilters';
 import { DeletionProvider, DELETION_DURATION } from '../contexts/DeletionContext';
@@ -83,6 +83,7 @@ describe('TaskList filtering', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    sessionStorage.clear();
   });
 
   it('hides tasks that do not match and counts those shown', async () => {
@@ -241,7 +242,97 @@ describe('TaskList filtering', () => {
     rerender(view(tasks.map((t) => ({ projectId: 1, taskId: t.id, operation: 'delete' }))));
 
     await screen.findByText('No tasks found.');
+    await waitFor(() =>
+      expect(JSON.parse(sessionStorage.getItem('whack-task-filter-1')!)).toEqual(NO_FILTER),
+    );
     expect(screen.getByRole('heading', { name: 'Tasks (0)' })).toBeInTheDocument();
     expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  const searchbox = () => screen.getByRole('searchbox', { name: 'Search tasks' });
+  const key = 'whack-task-filter-1';
+  const save = (filter: unknown) => sessionStorage.setItem(key, JSON.stringify(filter));
+
+  it('restores the filter when the list is mounted again', async () => {
+    await renderList();
+    search('crash');
+    click('Filter');
+    click('CLOSED: Status');
+    click('feat: Type');
+    cleanup();
+
+    await renderList();
+
+    expect(searchbox()).toHaveValue('crash');
+    expect(screen.getByRole('button', { name: 'Remove filter: CLOSED' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove filter: feat' })).toBeInTheDocument();
+    expect(isShown('Add export')).toBe(false);
+  });
+
+  it('keeps one filter for each project', async () => {
+    save({ ...NO_FILTER, query: 'crash' });
+
+    render(
+      <DeletionProvider>
+        <TaskList projectId={2} />
+      </DeletionProvider>,
+    );
+    await screen.findByText('Add export');
+
+    expect(searchbox()).toHaveValue('');
+  });
+
+  it('does not bring back a cleared filter', async () => {
+    save({ ...NO_FILTER, statuses: ['closed'] });
+    await renderList();
+    click('Clear filters');
+    cleanup();
+
+    await renderList();
+
+    expect(isShown('Add export')).toBe(true);
+  });
+
+  it.each(['not json', 'null', '{"query":7,"statuses":"closed","types":["nope"]}'])(
+    'shows every task for the stored value %s',
+    async (stored) => {
+      sessionStorage.setItem(key, stored);
+
+      await renderList();
+
+      expect(isShown('Add export')).toBe(true);
+      expect(isShown('Fix crash')).toBe(true);
+      expect(screen.getByRole('heading', { name: 'Tasks (2)' })).toBeInTheDocument();
+    },
+  );
+
+  it('keeps the saved filter when the tasks fail to load', async () => {
+    save({ ...NO_FILTER, query: 'crash' });
+    vi.mocked(fetch).mockResolvedValue(new Response('', { status: 500 }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(
+      <DeletionProvider>
+        <TaskList projectId={1} />
+      </DeletionProvider>,
+    );
+    await screen.findByText(/Failed to load tasks/);
+    // Effects run after the paint.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(JSON.parse(sessionStorage.getItem(key)!).query).toBe('crash');
+  });
+
+  it('works when storage is blocked', async () => {
+    const blocked = () => {
+      throw new DOMException('blocked', 'SecurityError');
+    };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    await renderList();
+
+    search('crash');
+
+    expect(isShown('Add export')).toBe(false);
   });
 });

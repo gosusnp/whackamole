@@ -17,6 +17,7 @@ import { CrewSettingsDialog } from './CrewSettingsDialog';
 import { useDeletion } from '../contexts/DeletionContext';
 import { useFindingSummaries } from '../hooks/useFindingSummaries';
 import { useTaskSessions } from '../hooks/useTaskSessions';
+import { useTaskFilter } from '../hooks/useTaskFilter';
 import type { Task, TaskEvent } from '../types';
 
 interface TaskListProps {
@@ -45,7 +46,7 @@ export function TaskList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<number>>(new Set());
-  const [filter, setFilter] = useState(NO_FILTER);
+  const [filter, setFilter] = useTaskFilter(projectId);
   const [editingIds, setEditingIds] = useState<Set<number>>(new Set());
 
   // Use a ref to track the current tasks list without making it a dependency of effects
@@ -124,10 +125,11 @@ export function TaskList({
   }, [taskEvents, projectId]);
 
   // The controls go with the last task, so nothing could clear a filter left on.
-  const isEmpty = tasks.length === 0;
+  // Before a successful load there are no tasks either, and the saved filter must stay.
+  const isEmpty = !loading && !error && tasks.length === 0;
   useEffect(() => {
     if (isEmpty) setFilter(NO_FILTER);
-  }, [isEmpty]);
+  }, [isEmpty, setFilter]);
 
   // Leaving the project's tab confirms its pending deletions.
   useEffect(() => () => commitProject(projectId), [projectId, commitProject]);
