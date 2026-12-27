@@ -47,7 +47,7 @@ export function TaskList({
   const [error, setError] = useState<string | null>(null);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<number>>(new Set());
   const [filter, setFilter] = useTaskFilter(projectId);
-  const [editingIds, setEditingIds] = useState<Set<number>>(new Set());
+  const [keptIds, setKeptIds] = useState<Set<number>>(new Set());
 
   // Use a ref to track the current tasks list without making it a dependency of effects
   const tasksRef = useRef<Task[]>(tasks);
@@ -140,10 +140,10 @@ export function TaskList({
     );
   }, []);
 
-  const handleEditingChange = useCallback((taskId: number, editing: boolean) => {
-    setEditingIds((prev) => {
+  const handleKeepShownChange = useCallback((taskId: number, keep: boolean) => {
+    setKeptIds((prev) => {
       const next = new Set(prev);
-      if (editing) next.add(taskId);
+      if (keep) next.add(taskId);
       else next.delete(taskId);
       return next;
     });
@@ -174,7 +174,7 @@ export function TaskList({
       .filter(
         (t) =>
           matchesFilter(t, filter) ||
-          editingIds.has(t.id) ||
+          keptIds.has(t.id) ||
           getDeletion(t.id) ||
           getFailure(t.id) !== undefined,
       )
@@ -232,7 +232,7 @@ export function TaskList({
                 task={task}
                 onUpdate={handleUpdate}
                 hidden={!shownIds.has(task.id)}
-                onEditingChange={handleEditingChange}
+                onKeepShownChange={handleKeepShownChange}
                 findingSummary={findings.summaries?.get(task.id)}
                 findingRevision={findings.revisions[task.id] ?? 0}
                 sessions={sessions.byTask?.get(task.id)}

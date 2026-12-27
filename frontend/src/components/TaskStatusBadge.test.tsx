@@ -70,25 +70,25 @@ describe('TaskStatusBadge', () => {
   });
 
   it('displays the current status label', () => {
-    render(<TaskStatusBadge task={mockTask} onStatusUpdate={vi.fn()} />);
+    render(<TaskStatusBadge task={mockTask} onStatusUpdate={vi.fn()} onFailure={vi.fn()} />);
     expect(screen.getByText('NOT STARTED')).toBeInTheDocument();
   });
 
   it('displays completed status label', () => {
     const task = { ...mockTask, status: 'completed' };
-    render(<TaskStatusBadge task={task} onStatusUpdate={vi.fn()} />);
+    render(<TaskStatusBadge task={task} onStatusUpdate={vi.fn()} onFailure={vi.fn()} />);
     expect(screen.getByText('COMPLETED')).toBeInTheDocument();
   });
 
   it('displays raw status value if no label is found', () => {
     const task = { ...mockTask, status: 'unknown' as TaskStatus };
-    render(<TaskStatusBadge task={task} onStatusUpdate={vi.fn()} />);
+    render(<TaskStatusBadge task={task} onStatusUpdate={vi.fn()} onFailure={vi.fn()} />);
     expect(screen.getByText('unknown')).toBeInTheDocument();
   });
 
   it('calls fetch and onStatusUpdate when a different status is selected', async () => {
     const onStatusUpdate = vi.fn();
-    render(<TaskStatusBadge task={mockTask} onStatusUpdate={onStatusUpdate} />);
+    render(<TaskStatusBadge task={mockTask} onStatusUpdate={onStatusUpdate} onFailure={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('popover-trigger'));
     fireEvent.click(screen.getByText('IN PROGRESS'));
@@ -113,7 +113,7 @@ describe('TaskStatusBadge', () => {
   });
 
   it('does not call fetch when the same status is selected', async () => {
-    render(<TaskStatusBadge task={mockTask} onStatusUpdate={vi.fn()} />);
+    render(<TaskStatusBadge task={mockTask} onStatusUpdate={vi.fn()} onFailure={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('popover-trigger'));
     fireEvent.click(within(screen.getByTestId('popover-content')).getByText('NOT STARTED'));
@@ -121,5 +121,39 @@ describe('TaskStatusBadge', () => {
     await waitFor(() => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    [
+      'a refusal',
+      () => Promise.resolve({ ok: false, text: () => Promise.resolve('nope\n') }),
+      'nope',
+    ],
+    ['a request that fails', () => Promise.reject(new Error('offline')), ''],
+  ])('reports %s', async (_name, answer, reason) => {
+    mockFetch.mockImplementation(answer);
+    const onStatusUpdate = vi.fn();
+    const onFailure = vi.fn();
+    render(
+      <TaskStatusBadge task={mockTask} onStatusUpdate={onStatusUpdate} onFailure={onFailure} />,
+    );
+
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    fireEvent.click(screen.getByText('IN PROGRESS'));
+
+    await waitFor(() => expect(onFailure).toHaveBeenLastCalledWith(reason));
+    // The attempt first clears the message of an earlier one.
+    expect(onFailure).toHaveBeenNthCalledWith(1, undefined);
+    expect(onStatusUpdate).not.toHaveBeenCalled();
+  });
+
+  it('clears an earlier failure when the menu is dismissed, not when it opens', () => {
+    const onFailure = vi.fn();
+    render(<TaskStatusBadge task={mockTask} onStatusUpdate={vi.fn()} onFailure={onFailure} />);
+
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    expect(onFailure).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    expect(onFailure).toHaveBeenCalledWith(undefined);
   });
 });

@@ -70,13 +70,13 @@ describe('TaskTypeBadge', () => {
   });
 
   it('displays the current type', () => {
-    render(<TaskTypeBadge task={mockTask} onTypeUpdate={vi.fn()} />);
+    render(<TaskTypeBadge task={mockTask} onTypeUpdate={vi.fn()} onFailure={vi.fn()} />);
     expect(screen.getByText('feat')).toBeInTheDocument();
   });
 
   it('calls fetch and onTypeUpdate when a different type is selected', async () => {
     const onTypeUpdate = vi.fn();
-    render(<TaskTypeBadge task={mockTask} onTypeUpdate={onTypeUpdate} />);
+    render(<TaskTypeBadge task={mockTask} onTypeUpdate={onTypeUpdate} onFailure={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('popover-trigger'));
     fireEvent.click(screen.getByText('bug'));
@@ -101,7 +101,7 @@ describe('TaskTypeBadge', () => {
   });
 
   it('does not call fetch when the same type is selected', async () => {
-    render(<TaskTypeBadge task={mockTask} onTypeUpdate={vi.fn()} />);
+    render(<TaskTypeBadge task={mockTask} onTypeUpdate={vi.fn()} onFailure={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('popover-trigger'));
     fireEvent.click(within(screen.getByTestId('popover-content')).getByText('feat'));
@@ -109,5 +109,37 @@ describe('TaskTypeBadge', () => {
     await waitFor(() => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    [
+      'a refusal',
+      () => Promise.resolve({ ok: false, text: () => Promise.resolve('nope\n') }),
+      'nope',
+    ],
+    ['a request that fails', () => Promise.reject(new Error('offline')), ''],
+  ])('reports %s', async (_name, answer, reason) => {
+    mockFetch.mockImplementation(answer);
+    const onTypeUpdate = vi.fn();
+    const onFailure = vi.fn();
+    render(<TaskTypeBadge task={mockTask} onTypeUpdate={onTypeUpdate} onFailure={onFailure} />);
+
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    fireEvent.click(screen.getByText('bug'));
+
+    await waitFor(() => expect(onFailure).toHaveBeenLastCalledWith(reason));
+    // The attempt first clears the message of an earlier one.
+    expect(onFailure).toHaveBeenNthCalledWith(1, undefined);
+    expect(onTypeUpdate).not.toHaveBeenCalled();
+  });
+
+  it('clears an earlier failure when the menu is dismissed, not when it opens', () => {
+    const onFailure = vi.fn();
+    render(<TaskTypeBadge task={mockTask} onTypeUpdate={vi.fn()} onFailure={onFailure} />);
+
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    expect(onFailure).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('popover-trigger'));
+    expect(onFailure).toHaveBeenCalledWith(undefined);
   });
 });

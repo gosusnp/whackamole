@@ -10,13 +10,35 @@ import { DeletionProvider } from '../contexts/DeletionContext';
 import type { Task } from '../types';
 
 vi.mock('./TaskStatusBadge', () => ({
-  TaskStatusBadge: ({ task }: { task: Task }) => (
-    <div data-testid="status-badge">{task.status}</div>
+  TaskStatusBadge: ({
+    task,
+    onFailure,
+  }: {
+    task: Task;
+    onFailure: (reason: string | undefined) => void;
+  }) => (
+    <div data-testid="status-badge">
+      {task.status}
+      <button onClick={() => onFailure('nope')}>fail status</button>
+      <button onClick={() => onFailure(undefined)}>retry status</button>
+    </div>
   ),
 }));
 
 vi.mock('./TaskTypeBadge', () => ({
-  TaskTypeBadge: ({ task }: { task: Task }) => <div data-testid="type-badge">{task.type}</div>,
+  TaskTypeBadge: ({
+    task,
+    onFailure,
+  }: {
+    task: Task;
+    onFailure: (reason: string | undefined) => void;
+  }) => (
+    <div data-testid="type-badge">
+      {task.type}
+      <button onClick={() => onFailure('nope')}>fail type</button>
+      <button onClick={() => onFailure(undefined)}>retry type</button>
+    </div>
+  ),
 }));
 
 vi.mock('./ui/Markdown', () => ({
@@ -224,6 +246,83 @@ describe('TaskItem', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Save task' })).toBeNull();
+    });
+  });
+
+  describe('Failed edits', () => {
+    const refuse = (reason: string) =>
+      mockFetch.mockResolvedValue({ ok: false, text: () => Promise.resolve(`${reason}\n`) });
+
+    const saveDraft = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit task' }));
+      fireEvent.input(screen.getByDisplayValue('Test task'), { target: { value: 'Draft' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+    };
+
+    it('says why a save was refused and keeps the draft', async () => {
+      refuse('task not found: 1');
+      const onUpdate = vi.fn();
+      renderTask({ onUpdate });
+      saveDraft();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "Couldn't save this task. task not found: 1",
+      );
+      expect(screen.getByDisplayValue('Draft')).toBeInTheDocument();
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says so when the save does not get through', async () => {
+      mockFetch.mockRejectedValue(new Error('offline'));
+      renderTask();
+      saveDraft();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save this task.");
+
+      // Reverting the draft leaves nothing unsaved.
+      fireEvent.input(screen.getByDisplayValue('Draft'), { target: { value: 'Test task' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    });
+
+    it.each(['status', 'type'])('says why a %s change failed, until the next attempt', (field) => {
+      renderTask();
+      fireEvent.click(screen.getByRole('button', { name: `fail ${field}` }));
+      expect(screen.getByRole('alert')).toHaveTextContent(`Couldn't change the ${field}. nope`);
+
+      fireEvent.click(screen.getByRole('button', { name: `retry ${field}` }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps a card with a badge failure shown', () => {
+      const onKeepShownChange = vi.fn();
+      render(
+        <DeletionProvider>
+          <TaskItem task={mockTask} onUpdate={vi.fn()} onKeepShownChange={onKeepShownChange} />
+        </DeletionProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'fail type' }));
+      expect(onKeepShownChange).toHaveBeenLastCalledWith(mockTask.id, true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'retry type' }));
+      expect(onKeepShownChange).toHaveBeenLastCalledWith(mockTask.id, false);
+    });
+
+    it('drops a badge failure only once its own field changes', () => {
+      const card = (task: Task) => (
+        <DeletionProvider>
+          <TaskItem task={task} onUpdate={vi.fn()} />
+        </DeletionProvider>
+      );
+      const { rerender } = render(card(mockTask));
+      fireEvent.click(screen.getByRole('button', { name: 'fail status' }));
+      fireEvent.click(screen.getByRole('button', { name: 'fail type' }));
+
+      rerender(card({ ...mockTask, status: 'review' }));
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't change the type.");
     });
   });
 

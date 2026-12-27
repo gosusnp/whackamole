@@ -38,7 +38,7 @@ interface TaskItemProps {
   sessionsFailed?: boolean;
   /** Filtered out of the list: a hidden card has no size to measure. */
   hidden?: boolean;
-  onEditingChange?: (taskId: number, editing: boolean) => void;
+  onKeepShownChange?: (taskId: number, keep: boolean) => void;
 }
 
 export const TaskItem = memo(function TaskItem({
@@ -49,7 +49,7 @@ export const TaskItem = memo(function TaskItem({
   sessions,
   sessionsFailed = false,
   hidden,
-  onEditingChange,
+  onKeepShownChange,
 }: TaskItemProps) {
   const [isEditing, setIsEditing] = useState(false);
   const { startDeletion, cancelDeletion, getDeletion, getFailure } = useDeletion();
@@ -62,6 +62,11 @@ export const TaskItem = memo(function TaskItem({
   const [description, setDescription] = useState(task.description || '');
   const [isSaving, setIsSaving] = useState(false);
   const [nameError, setNameError] = useState('');
+  // The server's reason, empty if it gave none.
+  const [saveError, setSaveError] = useState<string>();
+  // One each, so that a change to one field cannot hide another's failure.
+  const [statusError, setStatusError] = useState<string>();
+  const [typeError, setTypeError] = useState<string>();
   const [hasOverflow, setHasOverflow] = useState(false);
   const descriptionRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState('description');
@@ -98,13 +103,20 @@ export const TaskItem = memo(function TaskItem({
     }
   }, [task.description, isEditing, isExpanded, showTabs, shownTab, hidden]);
 
+  // A draft or a failure, which a filter must not hide.
+  const keepShown = isEditing || statusError !== undefined || typeError !== undefined;
   useEffect(() => {
-    if (!isEditing) return;
-    onEditingChange?.(task.id, true);
-    return () => onEditingChange?.(task.id, false);
-  }, [isEditing, task.id, onEditingChange]);
+    if (!keepShown) return;
+    onKeepShownChange?.(task.id, true);
+    return () => onKeepShownChange?.(task.id, false);
+  }, [keepShown, task.id, onKeepShownChange]);
+
+  // A change from elsewhere makes the message stale.
+  useEffect(() => setStatusError(undefined), [task.status]);
+  useEffect(() => setTypeError(undefined), [task.type]);
 
   const handleSave = async () => {
+    setSaveError(undefined);
     if (description === (task.description || '') && name === task.name) {
       setIsEditing(false);
       setNameError('');
@@ -135,10 +147,11 @@ export const TaskItem = memo(function TaskItem({
         setIsEditing(false);
         setNameError('');
       } else {
-        console.error('Failed to update task');
+        setSaveError((await response.text()).trim());
       }
     } catch (err) {
       console.error('Error updating task:', err);
+      setSaveError('');
     } finally {
       setIsSaving(false);
     }
@@ -152,6 +165,7 @@ export const TaskItem = memo(function TaskItem({
     setDescription(task.description || '');
     setIsEditing(false);
     setNameError('');
+    setSaveError(undefined);
   };
 
   const cardHeader = (
@@ -163,11 +177,13 @@ export const TaskItem = memo(function TaskItem({
         <TaskTypeBadge
           task={task}
           onTypeUpdate={(newType) => onUpdate(task.id, { type: newType })}
+          onFailure={setTypeError}
         />
       </Row>
       <TaskStatusBadge
         task={task}
         onStatusUpdate={(newStatus) => onUpdate(task.id, { status: newStatus })}
+        onFailure={setStatusError}
       />
     </Row>
   );
@@ -226,6 +242,21 @@ export const TaskItem = memo(function TaskItem({
         {failure !== undefined && (
           <Text role="alert" className="text-error">
             Couldn't delete this task. {failure}
+          </Text>
+        )}
+        {saveError !== undefined && (
+          <Text role="alert" className="text-error">
+            Couldn't save this task. {saveError}
+          </Text>
+        )}
+        {statusError !== undefined && (
+          <Text role="alert" className="text-error">
+            Couldn't change the status. {statusError}
+          </Text>
+        )}
+        {typeError !== undefined && (
+          <Text role="alert" className="text-error">
+            Couldn't change the type. {typeError}
           </Text>
         )}
         <Row justify="between" items="start" gap={4}>
