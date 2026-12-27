@@ -25,7 +25,9 @@ var (
 	configDatabase       string
 	configDatabaseSource string
 	configDatabaseErr    error
-	defaultDBPath        = "whackamole.db"
+	// Empty without a home directory: a relative path could open a database that
+	// came with the current folder.
+	defaultDBPath string
 )
 
 const configFileName = ".whackamole.yaml"
@@ -49,15 +51,31 @@ func Execute() {
 func init() {
 	cobra.OnInitialize(initConfig)
 
-	if home, err := os.UserHomeDir(); err == nil {
-		defaultDBPath = filepath.Join(home, ".local", "share", "whackamole", "whackamole.db")
-	}
+	defaultDBPath = databaseUnder(homeDir())
 
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file to use instead of ~/.whackamole.yaml")
 	// No default on the flag: the help would show it as what is used.
 	rootCmd.PersistentFlags().String("database", "", "path to the sqlite database (default: database in the config "+
 		"file, else ~/.local/share/whackamole/whackamole.db)")
 	rootCmd.PersistentFlags().StringP("project", "p", "", "project key (default: the current directory's project, else the config file's)")
+}
+
+// homeDir returns "" if the home directory is unknown. A relative one counts as
+// unknown: it is inside the current folder, which may be a cloned repository.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return home
+}
+
+// databaseUnder returns the default database in home, or "" without one.
+func databaseUnder(home string) string {
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".local", "share", "whackamole", "whackamole.db")
 }
 
 // initConfig reads the --config file, else the home one. A folder's file comes
@@ -68,12 +86,7 @@ func initConfig() {
 	configErr, configDatabaseErr = nil, nil
 	configDatabase, configDatabaseSource = "", ""
 
-	// A relative home is inside the current folder, which may be a cloned
-	// repository.
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		home = ""
-	}
+	home := homeDir()
 
 	project := ""
 	// Merged even when empty, to replace what an earlier run read.
@@ -182,6 +195,10 @@ func checkConfig(cmd *cobra.Command, _ []string) error {
 	// --database wins, so the file's cannot matter.
 	if err == nil && !cmd.Flags().Changed("database") {
 		err = configDatabaseErr
+	}
+	if err == nil && getDBPath(cmd) == "" && !cmd.Flags().Changed("database") {
+		err = errors.New("the home directory is unknown, so there is no default database: " +
+			"set HOME (USERPROFILE on Windows) to an absolute path, or pass --database")
 	}
 	if err != nil {
 		// The usage text would bury the error.

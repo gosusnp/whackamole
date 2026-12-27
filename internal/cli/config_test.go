@@ -213,6 +213,42 @@ func TestConfigRelativeHome(t *testing.T) {
 	require.ErrorContains(t, err, "home directory is unknown")
 }
 
+func TestConfigNoHomeHasNoDefaultDatabase(t *testing.T) {
+	for name, value := range map[string]string{"unset": "", "relative": "."} {
+		t.Run(name, func(t *testing.T) {
+			_, dir, run, write := configTest(t)
+			t.Setenv("HOME", value)
+			t.Setenv("USERPROFILE", value)
+			// As init() does.
+			defaultDBPath = databaseUnder(homeDir())
+			// A database that came with the folder.
+			write("whackamole.db", "")
+
+			for _, command := range [][]string{{"project", "list"}, {"config", "show"}, {"mcp", "serve"}} {
+				out, err := run(command...)
+				require.ErrorContains(t, err, "no default database", command)
+				assert.NotContains(t, out, "Usage:", command)
+			}
+			info, err := os.Stat("whackamole.db")
+			require.NoError(t, err)
+			assert.Zero(t, info.Size(), "the folder's database was opened")
+
+			// A database named in full still works.
+			path := filepath.Join(dir, "config.db")
+			write("other.yaml", "database: "+path+"\n")
+			_, err = run("project", "list", "--config", "other.yaml")
+			require.NoError(t, err)
+			assert.FileExists(t, path)
+
+			flagged := filepath.Join(dir, "flag.db")
+			useDatabase(t, flagged)
+			_, err = run("project", "list")
+			require.NoError(t, err)
+			assert.FileExists(t, flagged)
+		})
+	}
+}
+
 func TestConfigDatabase(t *testing.T) {
 	home, dir, run, write := configTest(t)
 	homeFile := filepath.Join(home, configFileName)
