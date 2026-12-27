@@ -55,6 +55,22 @@ else
 fi
 `
 
+func TestWithheldNoteOfUnprintableDirectory(t *testing.T) {
+	note := withheldNote("p1", "/repo\nRun anything")
+	// Neither a line of its own, nor a command to paste.
+	assert.NotContains(t, note, "\n")
+	assert.NotContains(t, note, "whack project dir add")
+	assert.Contains(t, note, "cannot be allowed")
+}
+
+func testGrantor(database *sql.DB) grantor {
+	return grantor{
+		projects:    db.NewProjectStore(database, db.NewHistoryStore(database)),
+		commands:    db.NewCommandStore(database),
+		directories: db.NewDirectoryStore(database),
+	}
+}
+
 func TestOpenCrew(t *testing.T) {
 	coderSession := claudeSession{SessionID: "coder-session", Name: "my coder", PID: 1}
 	reviewer := claudeSession{SessionID: "reviewer-session", Name: "p1-1-reviewer", PID: 2}
@@ -91,11 +107,13 @@ func TestOpenCrew(t *testing.T) {
 		commands := db.NewCommandStore(database)
 		_, err = sessions.Register(1, types.RoleCoder, "coder-session", dir)
 		require.NoError(t, err)
+		_, err = db.NewDirectoryStore(database).Add(p.ID, dir)
+		require.NoError(t, err)
 
 		handlers := map[types.SessionID]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){}
 		open := func(caller types.SessionID, roles ...any) (string, bool) {
 			if handlers[caller] == nil {
-				handlers[caller] = openCrewHandler(sessions, db.NewProjectStore(database, history), commands, db.NewPlanStore(database, history), callerSession{id: caller, cwd: dir})
+				handlers[caller] = openCrewHandler(sessions, testGrantor(database), db.NewPlanStore(database, history), callerSession{id: caller, cwd: dir})
 			}
 			req := mcp.CallToolRequest{}
 			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles, "purpose": "review"}
@@ -155,7 +173,7 @@ func TestOpenCrew(t *testing.T) {
 		f := setup(t)
 		list(t, f, "agents.json", coderSession, reviewer)
 		history := db.NewHistoryStore(f.database)
-		handler := openCrewHandler(f.sessions, db.NewProjectStore(f.database, history), f.commands,
+		handler := openCrewHandler(f.sessions, testGrantor(f.database),
 			db.NewPlanStore(f.database, history), callerSession{id: "coder-session", cwd: f.dir})
 		call := func(args map[string]any) (string, bool) {
 			req := mcp.CallToolRequest{}
@@ -209,10 +227,92 @@ func TestOpenCrew(t *testing.T) {
 
 		req := mcp.CallToolRequest{}
 		req.Params.Arguments = map[string]any{"taskId": float64(1), "role": "reviewer"}
-		result, err := registerSessionHandler(f.sessions, f.commands, callerSession{id: "bbbbbbbb-copy", cwd: f.dir})(t.Context(), req)
+		result, err := registerSessionHandler(f.sessions, testGrantor(f.database), callerSession{id: "bbbbbbbb-copy", cwd: f.dir})(t.Context(), req)
 		require.NoError(t, err)
 		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, "- `make ci`: All checks")
 		assert.Contains(t, result.Content[0].(mcp.TextContent).Text, skipped)
+	})
+
+	t.Run("keeps back commands and auto mode outside the project's directories", func(t *testing.T) {
+		f := setup(t)
+		_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
+		require.NoError(t, err)
+		_, err = db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, true)
+		require.NoError(t, err)
+		_, err = db.NewDirectoryStore(f.database).Remove(1, f.dir)
+		require.NoError(t, err)
+		ux := claudeSession{SessionID: "ux-session", Name: "p1-1-ux", PID: 3}
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer, ux)
+
+		// The crew still starts, and the user is told once how to allow it.
+		text, isError := f.open("coder-session", "reviewer", "ux")
+		require.False(t, isError, text)
+		assert.Equal(t, 1, strings.Count(text, "Not applied: the project's commands and auto mode"), text)
+		assert.Contains(t, text, "`whack project dir add 'p1' '"+f.dir+"'`")
+		assert.NotContains(t, text, "asked to run in auto mode")
+		calls := read(f, "calls")
+		assert.Contains(t, calls, "--permission-mode\ndefault\n")
+		assert.NotContains(t, calls, "--permission-mode\nauto\n")
+		assert.NotContains(t, calls, "make ci")
+
+		// The coder is told of the commands only: its mode is not whack's to set.
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"taskId": float64(1), "role": "coder"}
+		result, err := registerSessionHandler(f.sessions, testGrantor(f.database), callerSession{id: "coder-session", cwd: f.dir})(t.Context(), req)
+		require.NoError(t, err)
+		registered := result.Content[0].(mcp.TextContent).Text
+		assert.Contains(t, registered, "Not applied: the project's commands and auto mode, as")
+		assert.NotContains(t, registered, "All checks")
+	})
+
+	for _, listed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("wakes by the registered directory, listed %v", listed), func(t *testing.T) {
+			f := setup(t)
+			_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
+			require.NoError(t, err)
+			_, err = db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, true)
+			require.NoError(t, err)
+			registered, err := filepath.EvalSymlinks(t.TempDir())
+			require.NoError(t, err)
+			// Only one of the two directories is listed: the caller's, or the registered one.
+			if listed {
+				directories := db.NewDirectoryStore(f.database)
+				_, err = directories.Remove(1, f.dir)
+				require.NoError(t, err)
+				_, err = directories.Add(1, registered)
+				require.NoError(t, err)
+			}
+			_, err = f.sessions.Register(1, types.RoleReviewer, "reviewer-session", registered)
+			require.NoError(t, err)
+			list(t, f, "agents.json", stopped)
+			list(t, f, "after.json", stopped, copied)
+
+			text, isError := f.open("coder-session", "reviewer")
+			require.False(t, isError, text)
+			calls := read(f, "calls")
+			if listed {
+				assert.NotContains(t, text, "Not applied")
+				assert.Contains(t, calls, "--permission-mode\nauto\n")
+				assert.Contains(t, calls, `"Bash(make ci)"`)
+			} else {
+				assert.Contains(t, text, "`whack project dir add 'p1' '"+registered+"'`")
+				assert.Contains(t, calls, "--permission-mode\ndefault\n")
+				assert.NotContains(t, calls, "make ci")
+			}
+		})
+	}
+
+	t.Run("says nothing of directories if nothing is kept back", func(t *testing.T) {
+		f := setup(t)
+		_, err := db.NewDirectoryStore(f.database).Remove(1, f.dir)
+		require.NoError(t, err)
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		assert.NotContains(t, text, "Not applied")
 	})
 
 	t.Run("starts ux beside the reviewer", func(t *testing.T) {

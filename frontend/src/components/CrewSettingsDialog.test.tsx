@@ -35,7 +35,12 @@ vi.mock('@radix-ui/react-dialog', () => {
   };
 });
 
-// Tested on its own; here it would take some of the mocked responses.
+// Tested on their own; here they would take some of the mocked responses.
+vi.mock('./AllowedDirectories', () => ({
+  AllowedDirectories: ({ projectId }: { projectId: number }) => (
+    <div>Directories of {projectId}</div>
+  ),
+}));
 vi.mock('./CheckerModeSetting', () => ({
   CheckerModeSetting: ({ projectId }: { projectId: number }) => (
     <div>Checker mode of {projectId}</div>
@@ -69,6 +74,7 @@ describe('CrewSettingsDialog', () => {
     open();
 
     expect(screen.getByText('Checker mode of 3')).toBeInTheDocument();
+    expect(screen.getByText('Directories of 3')).toBeInTheDocument();
   });
 
   it('lists the commands of the project', async () => {

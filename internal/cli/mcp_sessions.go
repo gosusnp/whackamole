@@ -27,13 +27,13 @@ func currentSession() callerSession {
 	return callerSession{id: types.SessionID(os.Getenv("CLAUDE_CODE_SESSION_ID")), cwd: cwd}
 }
 
-func addSessionTools(s *server.MCPServer, store *db.SessionStore, commands *db.CommandStore, caller callerSession) {
+func addSessionTools(s *server.MCPServer, store *db.SessionStore, grantor grantor, caller callerSession) {
 	s.AddTool(mcp.NewTool("register_session",
 		mcp.WithDescription("Record your own session as holding a role on a task. Returns the rules for your role. "+
 			"Refused if another session holds the role: only the user can release it."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Your role: one of "+types.JoinRoles(types.Roles))),
-	), registerSessionHandler(store, commands, caller))
+	), registerSessionHandler(store, grantor, caller))
 
 	s.AddTool(mcp.NewTool("find_crew",
 		mcp.WithDescription("List the sessions on a task. Message one by its sessionName."),
@@ -41,7 +41,7 @@ func addSessionTools(s *server.MCPServer, store *db.SessionStore, commands *db.C
 	), findCrewHandler(store))
 }
 
-func registerSessionHandler(store *db.SessionStore, commands *db.CommandStore, caller callerSession) server.ToolHandlerFunc {
+func registerSessionHandler(store *db.SessionStore, grantor grantor, caller callerSession) server.ToolHandlerFunc {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		taskID, err := request.RequireFloat("taskId")
 		if err != nil {
@@ -65,19 +65,22 @@ func registerSessionHandler(store *db.SessionStore, commands *db.CommandStore, c
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		usable, note, err := commandsFor(commands, session.TaskID, session.Role)
+		given, err := grantor.forTask(session.TaskID, session.Role, caller.cwd)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		if len(usable) > 0 {
-			section, err := commandsPrompt(session.Role, usable)
+		if len(given.commands) > 0 {
+			section, err := commandsPrompt(session.Role, given.commands)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
 			rules += "\n" + section
 		}
-		if note != "" {
-			rules += "\n" + note
+		if given.note != "" {
+			rules += "\n" + given.note
+		}
+		if given.withheld != "" {
+			rules += "\n" + given.withheld
 		}
 
 		return mcp.NewToolResultText(fmt.Sprintf(

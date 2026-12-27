@@ -8,6 +8,7 @@ import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { ToggleGroup } from './ui/ToggleGroup';
+import { AllowedDirectories } from './AllowedDirectories';
 import { CheckerModeSetting } from './CheckerModeSetting';
 import { AgentCommandEntry, storedRoles, ROLE_ITEMS } from './AgentCommandEntry';
 import { Text } from './ui/Text';
@@ -159,13 +160,15 @@ export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialo
       trigger={<Button variant="secondary">Crew settings</Button>}
     >
       <Columns vertical gap={4}>
+        <AllowedDirectories projectId={projectId} open={open} />
         <CheckerModeSetting projectId={projectId} open={open} />
         <Heading level={3} noMargin className="heading-section">
           Commands
         </Heading>
         <Text small muted>
-          Choose which agents are told to use each command. Checkers, such as the reviewer, also run
-          it without asking; the coder still follows its own permissions. Role changes save at once.
+          Commands apply only in the allowed directories. Choose which agents are told to use each
+          one. Checkers, such as the reviewer, also run it without asking; the coder still follows
+          its own permissions. Role changes save at once.
         </Text>
 
         {loadError ? (
@@ -181,7 +184,7 @@ export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialo
             {commands.length === 0 ? (
               <Text muted>No commands yet. Add one so agents lint and test the same way.</Text>
             ) : (
-              <ul className="command-list">
+              <ul className="entry-list">
                 {commands.map((c) => (
                   <AgentCommandEntry
                     key={keyOf(c.command)}
@@ -200,13 +203,13 @@ export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialo
                 Running checkers keep their old permissions until stopped and woken.
               </Text>
             )}
-            <form ref={formRef} onSubmit={handleAdd} className="command-entry">
+            <form ref={formRef} onSubmit={handleAdd} className="entry-card">
               <div className="command-fields">
                 <Input
                   value={command}
                   onValueChange={setCommand}
                   placeholder="make test"
-                  className="command-input"
+                  className="input-mono"
                   aria-label="New command"
                 />
                 <Input
@@ -216,7 +219,7 @@ export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialo
                   aria-label="New description"
                 />
                 <div className="command-actions">
-                  <Button type="submit" className="command-action" disabled={!canAdd}>
+                  <Button type="submit" className="entry-action" disabled={!canAdd}>
                     Add
                   </Button>
                 </div>

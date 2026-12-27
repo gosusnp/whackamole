@@ -34,3 +34,6 @@ type Project struct {
 	// permission mode, which approves or blocks what would otherwise prompt.
 	CheckerAutoMode bool `json:"checkerAutoMode"`
 }
+
+// DirectoryPath is the absolute path of a directory allowed for a project.
+type DirectoryPath string

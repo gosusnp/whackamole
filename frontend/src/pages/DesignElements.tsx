@@ -12,6 +12,7 @@ import { StepList } from '../components/ui/StepList';
 import { Popover } from '../components/ui/Popover';
 import { ToggleGroup } from '../components/ui/ToggleGroup';
 import { RemovableChip } from '../components/ui/RemovableChip';
+import { ConfirmRemoveButton } from '../components/ui/ConfirmRemoveButton';
 import { Heading } from '../components/ui/Heading';
 import { Text } from '../components/ui/Text';
 import { Row } from '../components/ui/Row';
@@ -76,6 +77,13 @@ export function DesignElements() {
               <Row>
                 <RemovableChip label="bug" value="bug" onRemove={() => {}} />
                 <RemovableChip label="REVIEW" value="review" onRemove={() => {}} />
+              </Row>
+            </Card>
+          </Column>
+          <Column>
+            <Card title="Confirm Remove Button">
+              <Row>
+                <ConfirmRemoveButton name="example" disabled={false} onRemove={() => {}} />
               </Row>
             </Card>
           </Column>

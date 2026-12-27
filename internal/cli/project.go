@@ -132,7 +132,21 @@ var projectShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "Name:\t%s\n", p.Name)
 		fmt.Fprintf(w, "Created At:\t%s\n", p.CreatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Updated At:\t%s\n", p.UpdatedAt.Format("2006-01-02 15:04:05"))
-		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p))
+		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p.CheckerAutoMode))
+		paths, err := db.NewDirectoryStore(database).List(p.ID)
+		if err != nil {
+			return err
+		}
+		if len(paths) == 0 {
+			fmt.Fprintln(w, "Allowed Directories:\tnone")
+		}
+		for i, path := range paths {
+			label := ""
+			if i == 0 {
+				label = "Allowed Directories:"
+			}
+			fmt.Fprintf(w, "%s\t%s\n", label, path)
+		}
 		w.Flush()
 		return nil
 	},
@@ -150,7 +164,8 @@ for you much less. It can allow something you would have refused. Where auto mod
 is not available to you, checkers ask as in default.
 
 The coder's permissions do not change. A change applies to checkers started or
-woken afterwards.`,
+woken afterwards. auto applies only in the project's allowed directories: see
+"whack project dir".`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 && args[1] != "default" && args[1] != "auto" {
@@ -160,7 +175,10 @@ woken afterwards.`,
 		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
 			out := cmd.OutOrStdout()
 			if len(args) == 1 {
-				fmt.Fprintf(out, "Checkers of %s: %s\n", p.Key, checkerMode(p))
+				fmt.Fprintf(out, "Checkers of %s: %s\n", p.Key, checkerMode(p.CheckerAutoMode))
+				if p.CheckerAutoMode {
+					return warnNoDirectory(out, database, p)
+				}
 				return nil
 			}
 
@@ -170,19 +188,19 @@ woken afterwards.`,
 			}
 			if args[1] == "auto" {
 				fmt.Fprintf(out, "Checkers of %s now use auto mode: Claude Code approves or blocks their actions instead of asking you.\n", p.Key)
-				fmt.Fprintln(out, "This applies to checkers started or woken from now on.")
-			} else {
-				fmt.Fprintf(out, "Checkers of %s now ask before anything not already allowed.\n", p.Key)
-				fmt.Fprintln(out, "Running checkers keep their old mode until stopped and woken.")
+				fmt.Fprintln(out, "This applies to checkers started or woken from now on, in the project's allowed directories.")
+				return warnNoDirectory(out, database, p)
 			}
+			fmt.Fprintf(out, "Checkers of %s now ask before anything not already allowed.\n", p.Key)
+			fmt.Fprintln(out, "Running checkers keep their old mode until stopped and woken.")
 			return nil
 		})
 	},
 }
 
-// checkerMode names the permission mode of a project's checkers.
-func checkerMode(p *types.Project) string {
-	if p.CheckerAutoMode {
+// checkerMode names a permission mode of checkers.
+func checkerMode(auto bool) string {
+	if auto {
 		return "auto"
 	}
 	return "default"

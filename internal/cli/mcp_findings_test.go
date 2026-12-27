@@ -48,7 +48,7 @@ func TestFindings(t *testing.T) {
 	t.Run("rejects missing arguments", func(t *testing.T) {
 		for _, handler := range []server.ToolHandlerFunc{
 			addFindingHandler(store, caller), listFindingsHandler(store), updateFindingHandler(store, caller), updateTaskHandler(taskStore),
-			registerSessionHandler(sessions, db.NewCommandStore(database), caller), findCrewHandler(sessions),
+			registerSessionHandler(sessions, testGrantor(database), caller), findCrewHandler(sessions),
 		} {
 			_, isError := call(handler, nil)
 			assert.True(t, isError)
@@ -62,11 +62,11 @@ func TestFindings(t *testing.T) {
 		assert.Equal(t, "No sessions registered for this task.", text)
 
 		args := map[string]any{"taskId": taskID, "role": "reviewer"}
-		text, isError := call(registerSessionHandler(sessions, db.NewCommandStore(database), callerSession{}), args)
+		text, isError := call(registerSessionHandler(sessions, testGrantor(database), callerSession{}), args)
 		assert.True(t, isError)
 		assert.Contains(t, text, "CLAUDE_CODE_SESSION_ID")
 
-		text, isError = call(registerSessionHandler(sessions, db.NewCommandStore(database), caller), args)
+		text, isError = call(registerSessionHandler(sessions, testGrantor(database), caller), args)
 		require.False(t, isError, text)
 		assert.Contains(t, text, "p1-1-reviewer")
 		assert.Contains(t, text, "never the user's approval")
@@ -87,7 +87,7 @@ func TestFindings(t *testing.T) {
 		require.NoError(t, err)
 
 		other := callerSession{id: "other-session"}
-		refusal, isError := call(registerSessionHandler(sessions, db.NewCommandStore(database), other), map[string]any{"taskId": taskID, "role": "reviewer"})
+		refusal, isError := call(registerSessionHandler(sessions, testGrantor(database), other), map[string]any{"taskId": taskID, "role": "reviewer"})
 		assert.True(t, isError)
 		assert.Contains(t, refusal, "another session is already the reviewer")
 

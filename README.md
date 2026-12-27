@@ -67,13 +67,23 @@ whack ui             # opens at http://localhost:8080
 whack ui --port 9000 # use a different port
 ```
 
-The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access, including adding commands that agents run without a permission prompt and turning on [`auto` mode](#-agent-crews) for checkers. A proxy should pass the `Host` header through unchanged.
+The UI has no authentication, so it is only reachable from this machine, at `localhost`, `127.0.0.1` or `[::1]`. To reach it by another name, such as an `/etc/hosts` alias or a reverse proxy, add `--allow-host <name>`, for example `whack ui --allow-host whack.test`. The UI still listens on this machine only, but anyone who can reach it through that name, such as through your proxy, has full access, including allowing directories, adding commands that agents run without a permission prompt and turning on [`auto` mode](#-agent-crews) for checkers. A proxy should pass the `Host` header through unchanged.
 
 ---
 
 ## 👥 Agent Crews
 
 In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions. In the web UI, a task's **Plan** tab shows the coding agent's steps, who it consulted and who is to review. Its **Sessions** tab lists who holds each role, with their session IDs.
+
+A project's [commands](#-project-commands) and `auto` mode apply only in the directories you allow for it, and the directories inside them:
+
+```bash
+whack project dir add myapp             # the current directory
+whack project dir list myapp
+whack project dir rm myapp ~/work/myapp
+```
+
+The web UI does the same under **Crew settings**. Elsewhere, checkers start without either, and the agent tells you how to allow the directory. A git worktree outside an allowed directory needs adding too.
 
 Checkers ask you before doing anything not already allowed, and wait until you answer. To have them wait much less, set a project's checkers to Claude Code's `auto` mode, with this command or under **Crew settings** in the web UI:
 
@@ -104,6 +114,7 @@ whack project command rm myapp 'make lint'
 
 The web UI does the same under **Crew settings**, where you can also edit a command and toggle its roles.
 
+- **They apply only in the project's [allowed directories](#-agent-crews).**
 - **Agents are told the commands** when they register on a task.
 - **Checkers run them without a permission prompt**, unsandboxed, with whatever code is in the checkout at the time. That code can do anything you can, including adding more commands. Add none that changes files, such as a formatter.
 - **The coder gets no new permission.**

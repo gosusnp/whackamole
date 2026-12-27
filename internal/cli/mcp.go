@@ -232,10 +232,11 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 	addFindingTools(s, db.NewFindingStore(database, history), caller)
 	commands := db.NewCommandStore(database)
-	addSessionTools(s, sessionStore, commands, caller)
+	grantor := grantor{projects: projectStore, commands: commands, directories: db.NewDirectoryStore(database)}
+	addSessionTools(s, sessionStore, grantor, caller)
 	plans := db.NewPlanStore(database, history)
 	addPlanTools(s, plans, caller)
-	addCrewTools(s, sessionStore, projectStore, commands, plans, caller)
+	addCrewTools(s, sessionStore, grantor, plans, caller)
 
 	return s, nil
 }

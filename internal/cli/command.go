@@ -22,7 +22,8 @@ var projectCommandCmd = &cobra.Command{
 Agents are told to use them. The checkers of a crew also run them without a
 permission prompt, with whatever code is in the checkout at the time, so add only
 commands you are ready to have run unattended, and none that changes files, such
-as a formatter. The coder's permissions do not change.
+as a formatter. The coder's permissions do not change. All this applies only in
+the project's allowed directories: see "whack project dir".
 
 A command runs exactly as written: add each variant you need. A change applies to
 checkers started or woken afterwards.`,
@@ -61,9 +62,10 @@ var projectCommandAddCmd = &cobra.Command{
 			} else {
 				fmt.Fprintf(cmd.OutOrStdout(), "Run without asking by: %s. It runs whatever code is in the checkout.\n",
 					types.JoinRoles(checkers))
-				fmt.Fprintln(cmd.OutOrStdout(), "This applies to checkers started or woken from now on.")
+				fmt.Fprintln(cmd.OutOrStdout(), "This applies to checkers started or woken from now on, "+
+					"in the project's allowed directories.")
 			}
-			return nil
+			return warnNoDirectory(cmd.OutOrStdout(), database, p)
 		})
 	},
 }
@@ -98,7 +100,7 @@ var projectCommandListCmd = &cobra.Command{
 			for _, line := range failed {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
-			return nil
+			return warnNoDirectory(cmd.OutOrStdout(), database, p)
 		})
 	},
 }

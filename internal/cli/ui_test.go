@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -438,6 +440,43 @@ func TestUIAPI(t *testing.T) {
 		require.NoError(t, err)
 		// The UI, unlike MCP results, gives the session ID.
 		assert.Contains(t, get(), `"sessionId":"coder-session"`)
+	})
+
+	t.Run("ProjectDirectories", func(t *testing.T) {
+		history := db.NewHistoryStore(database)
+		p, err := db.NewProjectStore(database, history).Create("Directories", "dirs")
+		require.NoError(t, err)
+		url := server.URL + "/api/projects/" + strconv.FormatInt(int64(p.ID), 10) + "/directories"
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+
+		post := func(path string) int {
+			body, err := json.Marshal(map[string]string{"path": path})
+			require.NoError(t, err)
+			resp, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+			require.NoError(t, err)
+			return resp.StatusCode
+		}
+		assert.Equal(t, http.StatusCreated, post(dir))
+		assert.Equal(t, http.StatusConflict, post(dir))
+		// A relative path would resolve against the server's own directory.
+		assert.Equal(t, http.StatusBadRequest, post("."))
+
+		resp, err := http.Get(url)
+		require.NoError(t, err)
+		var paths []string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&paths))
+		assert.Equal(t, []string{dir}, paths)
+
+		remove := func() int {
+			req, err := http.NewRequest(http.MethodDelete, url+"?path="+neturl.QueryEscape(dir), nil)
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			return resp.StatusCode
+		}
+		assert.Equal(t, http.StatusNoContent, remove())
+		assert.Equal(t, http.StatusNotFound, remove())
 	})
 
 	t.Run("ProjectCommands", func(t *testing.T) {

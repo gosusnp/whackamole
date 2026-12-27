@@ -170,14 +170,17 @@
   .removable-chip:hover { @apply bg-(--category-color)/20; }
 
   /* Project commands: every entry has the same columns */
-  .command-list { @apply flex flex-col gap-3; }
-  .command-entry { @apply flex flex-col gap-2 rounded border border-border-base p-3; }
+  .entry-list { @apply flex flex-col gap-3; }
+  .entry-card { @apply flex flex-col gap-2 rounded border border-border-base p-3; }
   .command-fields { @apply grid grid-cols-1 items-center gap-2 sm:grid-cols-[2fr_3fr_10rem]; }
   .command-actions { @apply flex justify-end gap-1; }
   /* One size and type for every action, whatever the button's variant */
-  .command-action { @apply flex h-9 w-[4.75rem] items-center justify-center p-0 text-xs font-bold uppercase tracking-wider; }
-  .command-action:only-child { @apply w-full; }
-  .command-input { @apply font-mono; }
+  .entry-action { @apply shrink-0 flex h-9 w-[4.75rem] items-center justify-center p-0 text-xs font-bold uppercase tracking-wider; }
+  .entry-action:only-child { @apply w-full; }
+  .input-mono { @apply font-mono; }
+  .directory-row { @apply flex items-center justify-between gap-2; }
+  .directory-path { @apply min-w-0 break-all font-mono text-sm; }
+  .directory-form { @apply flex gap-2; }
 
   /* Layout: Columns/Rows */
   .layout-columns { @apply flex flex-row gap-6; }

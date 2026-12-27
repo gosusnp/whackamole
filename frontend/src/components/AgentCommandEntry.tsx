@@ -4,8 +4,8 @@
  */
 
 import { useState } from 'preact/hooks';
-import { Trash2 } from 'lucide-preact';
 import { Button } from './ui/Button';
+import { ConfirmRemoveButton } from './ui/ConfirmRemoveButton';
 import { Input } from './ui/Input';
 import { ToggleGroup } from './ui/ToggleGroup';
 import { Text } from './ui/Text';
@@ -39,7 +39,6 @@ export function AgentCommandEntry({
 }: AgentCommandEntryProps) {
   const [command, setCommand] = useState(saved.command);
   const [description, setDescription] = useState(saved.description);
-  const [confirming, setConfirming] = useState(false);
   // The server trims both, so spaces around them are no edit.
   const edited = command.trim() !== saved.command || description.trim() !== saved.description;
   const roles = rolesOf(saved);
@@ -54,12 +53,12 @@ export function AgentCommandEntry({
   };
 
   return (
-    <li className="command-entry">
+    <li className="entry-card">
       <form className="command-fields" onSubmit={handleSave}>
         <Input
           value={command}
           onValueChange={setCommand}
-          className="command-input"
+          className="input-mono"
           aria-label={`Command of ${saved.command}`}
         />
         <Input
@@ -71,31 +70,13 @@ export function AgentCommandEntry({
           <Button
             type="submit"
             variant="secondary"
-            className="command-action"
+            className="entry-action"
             aria-label={`Save ${saved.command}`}
             aria-disabled={!canSave}
           >
             Save
           </Button>
-          {/* A second click confirms. */}
-          <Button
-            variant="ghost"
-            className="btn-ghost-danger command-action"
-            aria-label={
-              confirming ? `Confirm removing ${saved.command}` : `Remove ${saved.command}`
-            }
-            aria-disabled={disabled}
-            // Moving on cancels. Safari does not focus a clicked button, hence both.
-            onBlur={() => setConfirming(false)}
-            onMouseLeave={() => setConfirming(false)}
-            onClick={() => {
-              if (disabled) return;
-              if (confirming) onRemove();
-              else setConfirming(true);
-            }}
-          >
-            {confirming ? 'Remove?' : <Trash2 size={14} />}
-          </Button>
+          <ConfirmRemoveButton name={saved.command} disabled={disabled} onRemove={onRemove} />
         </div>
       </form>
       {/* Saved at once, without the edits still in the fields above. */}

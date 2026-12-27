@@ -81,6 +81,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerHistoryHandlers(mux, historyStore)
 	registerFindingHandlers(mux, db.NewFindingStore(database, historyStore))
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
+	registerDirectoryHandlers(mux, projectStore, db.NewDirectoryStore(database))
 	registerSessionHandlers(mux, db.NewSessionStore(database, historyStore))
 
 	mux.Handle("/", http.FileServer(http.FS(sub)))
@@ -301,11 +302,10 @@ func registerCheckerModeHandler(mux *http.ServeMux, store *db.ProjectStore) {
 	})
 }
 
-// registerCommandHandlers serves the commands of a project, which checkers run
-// without a permission prompt. Like the rest of the UI, it has no authentication.
-func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, store *db.CommandStore) {
-	// project returns the project of the request, or answers why there is none.
-	project := func(w http.ResponseWriter, r *http.Request) (*types.Project, bool) {
+// requestProject returns a function that returns the project of a request, or
+// answers why there is none.
+func requestProject(projects *db.ProjectStore) func(http.ResponseWriter, *http.Request) (*types.Project, bool) {
+	return func(w http.ResponseWriter, r *http.Request) (*types.Project, bool) {
 		id, ok := parseID[types.ProjectID](w, r.PathValue("id"), "id")
 		if !ok {
 			return nil, false
@@ -317,6 +317,62 @@ func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 		}
 		return p, true
 	}
+}
+
+// registerDirectoryHandlers serves the directories where a project's commands
+// and auto mode apply. Like the rest of the UI, it has no authentication.
+func registerDirectoryHandlers(mux *http.ServeMux, projects *db.ProjectStore, store *db.DirectoryStore) {
+	project := requestProject(projects)
+
+	mux.HandleFunc("GET /api/projects/{id}/directories", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		paths, err := store.List(p.ID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, paths)
+	})
+
+	mux.HandleFunc("POST /api/projects/{id}/directories", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		var body struct {
+			Path string `json:"path"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		added, err := store.Add(p.ID, body.Path)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]types.DirectoryPath{"path": added})
+	})
+
+	mux.HandleFunc("DELETE /api/projects/{id}/directories", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := project(w, r)
+		if !ok {
+			return
+		}
+		if _, err := store.Remove(p.ID, r.URL.Query().Get("path")); err != nil {
+			writeError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// registerCommandHandlers serves the commands of a project, which checkers run
+// without a permission prompt. Like the rest of the UI, it has no authentication.
+func registerCommandHandlers(mux *http.ServeMux, projects *db.ProjectStore, store *db.CommandStore) {
+	project := requestProject(projects)
 
 	mux.HandleFunc("GET /api/projects/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := project(w, r)
@@ -506,5 +562,5 @@ func registerConfigHandlers(mux *http.ServeMux, store *db.ConfigStore) {
 func init() {
 	rootCmd.AddCommand(uiCmd)
 	uiCmd.Flags().IntP("port", "P", 8080, "Port to run the UI on")
-	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only. Whoever reaches it has full access, including adding commands agents run unprompted and turning on auto mode for checkers")
+	uiCmd.Flags().StringArray("allow-host", nil, "Also answer to this host name, e.g. for a reverse proxy (repeatable); still listens on this machine only. Whoever reaches it has full access, including allowing directories, adding commands agents run unprompted and turning on auto mode for checkers")
 }
