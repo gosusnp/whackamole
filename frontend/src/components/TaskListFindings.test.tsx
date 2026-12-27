@@ -4,9 +4,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/preact';
 import { TaskList } from './TaskList';
 import { DeletionProvider } from '../contexts/DeletionContext';
+import { RETRY_MS } from '../hooks/retry';
 import type { Finding, FindingSummary, Task, TaskEvent } from '../types';
 
 vi.mock('./CreateTaskDialog', () => ({ CreateTaskDialog: () => <div /> }));
@@ -55,7 +56,10 @@ describe('TaskList findings', () => {
     );
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const list = (findingEvents?: TaskEvent[]) => (
     <DeletionProvider>
@@ -149,6 +153,20 @@ describe('TaskList findings', () => {
     await waitFor(() => expect(error).toHaveBeenCalled());
 
     expect(screen.getByRole('tab', { name: 'Findings (1)' })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load findings.")).toBeNull();
+    error.mockRestore();
+  });
+
+  it('tries again until the counts load', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    countsFail = true;
+    render(list());
+    await screen.findByText("Couldn't load findings.");
+
+    countsFail = false;
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    await screen.findByRole('tab', { name: 'Findings (1)' });
     expect(screen.queryByText("Couldn't load findings.")).toBeNull();
     error.mockRestore();
   });

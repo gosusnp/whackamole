@@ -4,9 +4,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/preact';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/preact';
 import { TaskList } from './TaskList';
 import { DeletionProvider } from '../contexts/DeletionContext';
+import { RETRY_MS } from '../hooks/retry';
 import type { Session, Task, TaskEvent } from '../types';
 
 vi.mock('./CreateTaskDialog', () => ({ CreateTaskDialog: () => <div /> }));
@@ -51,6 +52,7 @@ describe('TaskList sessions', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -97,5 +99,65 @@ describe('TaskList sessions', () => {
     await screen.findByText("Couldn't refresh sessions.");
     expect(screen.getByText('coder-id')).toBeTruthy();
     expect(screen.queryByText("Couldn't load sessions.")).toBeNull();
+  });
+
+  it('tries again until the sessions load', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fail = true;
+    render(list());
+    await screen.findByText("Couldn't load sessions.");
+
+    // The message stays through a retry that fails too.
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    expect(screen.getByText("Couldn't load sessions.")).toBeTruthy();
+
+    fail = false;
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    await screen.findByRole('tab', { name: 'Sessions (1)' });
+    expect(screen.queryByText("Couldn't load sessions.")).toBeNull();
+  });
+
+  it('stops trying once the list is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fail = true;
+    const { unmount } = render(list());
+    await screen.findByText("Couldn't load sessions.");
+
+    unmount();
+    vi.mocked(fetch).mockClear();
+    await vi.advanceTimersByTimeAsync(2 * RETRY_MS);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not try again when a request fails after the list is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.mocked(fetch).mockImplementation(async () => {
+      await held;
+      return { ok: false, status: 500 } as Response;
+    });
+    const { unmount } = render(list());
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+
+    unmount();
+    vi.mocked(fetch).mockClear();
+    answer();
+    await vi.advanceTimersByTimeAsync(2 * RETRY_MS);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('drops the pending retry when a change fetches the sessions again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fail = true;
+    const { rerender } = render(list());
+    await screen.findByText("Couldn't load sessions.");
+
+    rerender(list(changed));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    vi.mocked(fetch).mockClear();
+    // One retry is left, not one for each failure.
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

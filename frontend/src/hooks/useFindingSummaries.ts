@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { RETRY_MS } from './retry';
 import type { FindingSummary, TaskEvent } from '../types';
 
 /**
@@ -16,8 +17,10 @@ export function useFindingSummaries(projectId: number, findingEvents?: TaskEvent
   const [revisions, setRevisions] = useState<Record<number, number>>({});
   // Only the latest request counts: an older one may answer after it.
   const latest = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout>>();
 
   const refresh = useCallback(() => {
+    clearTimeout(retry.current);
     const request = ++latest.current;
     fetch(`/api/findings?projectId=${projectId}`)
       .then(async (res) => {
@@ -31,10 +34,18 @@ export function useFindingSummaries(projectId: number, findingEvents?: TaskEvent
         if (request !== latest.current) return;
         console.error('Error fetching finding counts:', err);
         setFailed(true);
+        retry.current = setTimeout(refresh, RETRY_MS);
       });
   }, [projectId]);
 
-  useEffect(() => refresh(), [refresh]);
+  useEffect(() => {
+    refresh();
+    return () => {
+      // A request still in flight must not schedule another retry.
+      latest.current++;
+      clearTimeout(retry.current);
+    };
+  }, [refresh]);
 
   useEffect(() => {
     const changed = (findingEvents ?? []).filter((e) => e.projectId === projectId);
