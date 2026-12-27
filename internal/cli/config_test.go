@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -84,7 +85,14 @@ func TestConfigIgnoresUnprefixedEnvVars(t *testing.T) {
 	assert.NotContains(t, b.String(), "from-env")
 }
 
-// TestMain keeps the developer's own config files out of the tests.
+func TestDefaultDatabaseIsTemporary(t *testing.T) {
+	flag := rootCmd.PersistentFlags().Lookup("database")
+	for _, path := range []string{flag.Value.String(), flag.DefValue} {
+		assert.True(t, strings.HasPrefix(path, os.Getenv("HOME")+string(filepath.Separator)), path)
+	}
+}
+
+// TestMain keeps the developer's own config files and database out of the tests.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "whack_test_home_*")
 	if err != nil {
@@ -92,6 +100,13 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("USERPROFILE", home)
+	// init() took the default from the real home. Set on the flag, not the flag
+	// set, so that it does not count as Changed.
+	flag := rootCmd.PersistentFlags().Lookup("database")
+	flag.DefValue = filepath.Join(home, "whackamole.db")
+	if err := flag.Value.Set(flag.DefValue); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
