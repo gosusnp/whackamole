@@ -27,6 +27,7 @@ func (s *TaskStore) Create(projectID types.ProjectID, name, description string, 
 	if name == "" {
 		return nil, invalidf("task name cannot be empty")
 	}
+	name, description = storedLine(name), storedText(description)
 
 	if taskType == "" {
 		taskType = types.TaskTypeFeat
@@ -136,6 +137,7 @@ func (s *TaskStore) Update(id types.TaskID, name, description string, taskType t
 	if name == "" {
 		return nil, invalidf("task name cannot be empty")
 	}
+	name, description = storedLine(name), storedText(description)
 
 	var err error
 	taskType, err = types.ParseTaskType(string(taskType))
@@ -202,14 +204,14 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 				return nil, invalidf("task name cannot be empty")
 			}
 			setClauses = append(setClauses, "name = ?")
-			args = append(args, name)
+			args = append(args, storedLine(name))
 		case "description":
 			description, ok := v.(string)
 			if !ok {
 				return nil, invalidf("invalid description type")
 			}
 			setClauses = append(setClauses, "description = ?")
-			args = append(args, description)
+			args = append(args, storedText(description))
 		case "type":
 			var taskType types.TaskType
 			var err error

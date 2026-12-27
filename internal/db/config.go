@@ -26,7 +26,7 @@ func (s *ConfigStore) UpdateConfig(key types.GlobalConfigKey, value string) erro
 	_, err := s.db.Exec(`
 		INSERT INTO global_config (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value
-	`, string(key), value)
+	`, string(key), storedText(value))
 
 	if err != nil {
 		return fmt.Errorf("failed to update config: %w", err)

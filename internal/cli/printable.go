@@ -4,11 +4,10 @@
 package cli
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/gosusnp/whackamole/internal/db"
 )
 
 // Stored text is largely written by agents, and a terminal obeys the control
@@ -33,21 +32,11 @@ func indented(s string) string {
 }
 
 func escapeControls(s string, multiline bool) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && size == 1:
-			// A lone byte such as 0x9b is a control to some terminals.
-			fmt.Fprintf(&b, `\x%02x`, s[i])
-		case multiline && (r == '\n' || r == '\t'):
-			b.WriteRune(r)
-		case unicode.IsControl(r), unicode.Is(unicode.Bidi_Control, r), !multiline && (r == '\u2028' || r == '\u2029'):
-			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
-		default:
-			b.WriteRune(r)
+	return db.Escape(s, func(r rune) bool {
+		if multiline && (r == '\n' || r == '\t') {
+			return false
 		}
-		i += size
-	}
-	return b.String()
+		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) ||
+			(!multiline && (r == '\u2028' || r == '\u2029'))
+	})
 }

@@ -96,7 +96,7 @@ func (s *FindingStore) Add(taskID types.TaskID, in NewFinding) (*types.Finding, 
 	}
 
 	_, err = tx.Exec("INSERT INTO findings (task_id, kind, seq, owner, assignee, from_user, location, what, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		taskID, kind, seq, role, types.RoleCoder, in.FromUser, strings.TrimSpace(in.Location), what, types.FindingStateOpen)
+		taskID, kind, seq, role, types.RoleCoder, in.FromUser, storedLine(in.Location), storedText(what), types.FindingStateOpen)
 	if err != nil {
 		return nil, fmt.Errorf("failed to add finding: %w", err)
 	}
@@ -174,9 +174,9 @@ func (s *FindingStore) Update(taskID types.TaskID, id types.FindingID, in Findin
 		return nil, err
 	}
 	in.Role = role
-	in.Note = strings.TrimSpace(in.Note)
-	in.UserQuestion = strings.TrimSpace(in.UserQuestion)
-	in.UserAnswer = strings.TrimSpace(in.UserAnswer)
+	in.Note = storedText(strings.TrimSpace(in.Note))
+	in.UserQuestion = storedText(strings.TrimSpace(in.UserQuestion))
+	in.UserAnswer = storedText(strings.TrimSpace(in.UserAnswer))
 	if in.State != "" {
 		if in.State, err = types.ParseFindingState(string(in.State)); err != nil {
 			return nil, err

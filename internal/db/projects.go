@@ -45,7 +45,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.Exec("INSERT INTO projects (name, key) VALUES (?, ?)", name, key)
+	res, err := tx.Exec("INSERT INTO projects (name, key) VALUES (?, ?)", storedLine(name), key)
 	if err != nil {
 		return nil, constraintError(fmt.Errorf("failed to create project: %w", err))
 	}
@@ -132,7 +132,7 @@ func (s *ProjectStore) Update(id types.ProjectID, name string, key types.Project
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	_, err = tx.Exec("UPDATE projects SET name = ?, key = ? WHERE id = ?", name, key, id)
+	_, err = tx.Exec("UPDATE projects SET name = ?, key = ? WHERE id = ?", storedLine(name), key, id)
 	if err != nil {
 		return nil, constraintError(fmt.Errorf("failed to update project: %w", err))
 	}

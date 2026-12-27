@@ -25,6 +25,7 @@ The CLI, the UI and one `whack mcp` per agent are separate processes sharing one
 
 - **Concurrency:** WAL, immediate transactions and a busy timeout make parallel writers wait instead of failing.
 - **One connection per process:** inside a transaction, query through `tx`. A query through `db` deadlocks.
+- **Control characters** are escaped on save ([`text.go`](../internal/db/text.go)) and again on CLI output, as older rows and direct writes are not covered by the first.
 - **Partial updates:** task edits use `Patch`, which writes only the fields given, so parallel writers don't undo each other.
 
 ## Change Feed

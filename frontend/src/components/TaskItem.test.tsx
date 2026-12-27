@@ -51,7 +51,13 @@ describe('TaskItem', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', mockFetch);
-    mockFetch.mockResolvedValue({ ok: true });
+    // A save answers with the task as stored: by default, what was sent.
+    mockFetch.mockImplementation((_url, init) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ ...mockTask, ...JSON.parse(init?.body ?? '{}') }),
+      }),
+    );
   });
 
   afterEach(() => {
@@ -171,6 +177,21 @@ describe('TaskItem', () => {
         description: 'Some description',
       });
     });
+  });
+
+  it('takes the saved text from the server', async () => {
+    const onUpdate = vi.fn();
+    const saved = { name: 'a\\x1b', description: 'b\\x1b' };
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(saved) });
+    renderTask({ onUpdate });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit task' }));
+    fireEvent.input(screen.getByDisplayValue('Test task'), { target: { value: 'a\x1b' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(mockTask.id, saved));
+    // Editing again starts from the saved text.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit task' }));
+    expect(screen.getByDisplayValue('a\\x1b')).toBeInTheDocument();
   });
 
   it('does not call fetch when saved with no changes', async () => {

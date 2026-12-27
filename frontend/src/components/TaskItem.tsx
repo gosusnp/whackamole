@@ -127,7 +127,11 @@ export const TaskItem = memo(function TaskItem({
       const response = await updateTask(task.id, updates);
 
       if (response.ok) {
-        onUpdate(task.id, updates);
+        // The server may save the text in another form than it was sent.
+        const saved = (await response.json()) as Task;
+        setName(saved.name);
+        setDescription(saved.description || '');
+        onUpdate(task.id, { name: saved.name, description: saved.description });
         setIsEditing(false);
         setNameError('');
       } else {

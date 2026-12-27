@@ -117,7 +117,10 @@ func TestMCPHandlers(t *testing.T) {
 	t.Run("task names are escaped", func(t *testing.T) {
 		other, err := projectStore.Create("Other", "p2")
 		require.NoError(t, err)
-		task, err := taskStore.Create(other.ID, "a\nID: 99", "", "", "")
+		task, err := taskStore.Create(other.ID, "task", "", "", "")
+		require.NoError(t, err)
+		// Written past the store, which would join the lines, as an older row is.
+		_, err = database.Exec("UPDATE tasks SET name = ? WHERE id = ?", "a\nID: 99", task.ID)
 		require.NoError(t, err)
 
 		for _, c := range []struct {
