@@ -156,7 +156,7 @@ func TestTaskCommands(t *testing.T) {
 
 		err := rootCmd.Execute()
 		if assert.Error(t, err) {
-			assert.Contains(t, err.Error(), "project key is required")
+			assert.Contains(t, err.Error(), "no project for this directory")
 		}
 	})
 

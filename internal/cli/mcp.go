@@ -166,9 +166,20 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	}
 	caller := currentSession()
 
+	directories := db.NewDirectoryStore(database)
+	// Without the line the server still works, so a failed lookup only drops it.
+	var project string
+	keys, _, err := directories.ProjectsFor(caller.cwd)
+	if err == nil {
+		project, err = projectPrompt(keys)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "whack: no project for this directory: %v\n", err)
+	}
+
 	var options []server.ServerOption
 	options = append(options, server.WithLogging())
-	if instructions := serverInstructions(caller, configured); instructions != "" {
+	if instructions := serverInstructions(caller, project, configured); instructions != "" {
 		options = append(options, server.WithInstructions(instructions))
 	}
 
@@ -232,7 +243,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 	addFindingTools(s, db.NewFindingStore(database, history), caller)
 	commands := db.NewCommandStore(database)
-	grantor := grantor{projects: projectStore, commands: commands, directories: db.NewDirectoryStore(database)}
+	grantor := grantor{projects: projectStore, commands: commands, directories: directories}
 	addSessionTools(s, sessionStore, grantor, caller)
 	plans := db.NewPlanStore(database, history)
 	addPlanTools(s, plans, caller)

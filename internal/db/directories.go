@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -15,7 +16,7 @@ import (
 )
 
 // DirectoryStore holds the directories in which a project's commands and checker
-// mode apply.
+// mode apply, and which make it the default project.
 type DirectoryStore struct {
 	db *sql.DB
 }
@@ -148,32 +149,102 @@ func (s *DirectoryStore) Allows(projectID types.ProjectID, dir string) (bool, er
 	if err != nil {
 		return false, nil
 	}
+	matches, _ := nearestListed(dir, paths)
+	return len(matches) > 0, nil
+}
 
-	var allowed []os.FileInfo
-	for _, path := range paths {
+// ProjectsFor returns the keys of the projects that list dir or, failing that,
+// its nearest listed parent, and that directory. Several projects may list it.
+// Unlike Allows, it fails on a dir it cannot read: a caller must not take that
+// for a directory no project lists.
+func (s *DirectoryStore) ProjectsFor(dir string) ([]types.ProjectKey, string, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, "", invalidDirectory("%q is not an absolute path", dir)
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve the directory: %w", err)
+	}
+
+	rows, err := s.db.Query(`SELECT p.key, d.path FROM project_directories d
+		JOIN projects p ON p.id = d.project_id ORDER BY p.key`)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to list directories: %w", err)
+	}
+	defer rows.Close()
+
+	var keys []types.ProjectKey
+	var paths []types.DirectoryPath
+	for rows.Next() {
+		var key types.ProjectKey
+		var path types.DirectoryPath
+		if err := rows.Scan(&key, &path); err != nil {
+			return nil, "", fmt.Errorf("failed to scan directory: %w", err)
+		}
+		keys = append(keys, key)
+		paths = append(paths, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", fmt.Errorf("error during row iteration: %w", err)
+	}
+
+	matches, level := nearestListed(dir, paths)
+	var found []types.ProjectKey
+	for _, i := range matches {
+		// Old rows may hold a key that must not reach agents or messages. Its
+		// directory is still listed, so this is not "no match".
+		if keys[i].Validate() != nil {
+			return nil, "", invalidDirectory("%q is listed by a project with an invalid key", level)
+		}
+		found = append(found, keys[i])
+	}
+	// One project may list a directory under two spellings.
+	return slices.Compact(found), level, nil
+}
+
+// AlsoListedBy returns the other projects that list dir, a directory just added
+// to the project of key.
+func (s *DirectoryStore) AlsoListedBy(key types.ProjectKey, dir types.DirectoryPath) ([]types.ProjectKey, error) {
+	keys, _, err := s.ProjectsFor(string(dir))
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(keys, func(k types.ProjectKey) bool { return k == key }), nil
+}
+
+// nearestListed walks up from dir, which has its symlinks resolved, to the first
+// directory that paths lists. It returns the indexes of the paths naming it, and
+// that directory.
+func nearestListed(dir string, paths []types.DirectoryPath) ([]int, string) {
+	listed := make([]os.FileInfo, len(paths))
+	for i, path := range paths {
 		// A stored path that has become a symlink, or was written by hand in
-		// another form, must not allow where it now leads.
+		// another form, must not match where it now leads.
 		resolved, err := filepath.EvalSymlinks(string(path))
 		if err != nil || resolved != string(path) || !filepath.IsAbs(resolved) {
 			continue
 		}
 		if info, err := os.Stat(resolved); err == nil {
-			allowed = append(allowed, info)
+			listed[i] = info
 		}
 	}
 
 	for {
 		// Compared as files, as a path can be written in more than one way.
 		if info, err := os.Stat(dir); err == nil {
-			for _, a := range allowed {
-				if os.SameFile(info, a) {
-					return true, nil
+			var matches []int
+			for i, l := range listed {
+				if l != nil && os.SameFile(info, l) {
+					matches = append(matches, i)
 				}
+			}
+			if len(matches) > 0 {
+				return matches, dir
 			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return false, nil
+			return nil, ""
 		}
 		dir = parent
 	}

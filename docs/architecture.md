@@ -45,10 +45,11 @@ Agents write text the UI shows, so showing it must not send anything out: images
 
 | Where | Holds |
 | :--- | :--- |
-| `~/.whackamole.yaml`, then `./.whackamole.yaml` | Client settings: default project |
+| `~/.whackamole.yaml` | Client settings: default project |
+| `project_directories` table | Which project a directory is for, over that default |
 | `global_config` table | Content for agents: `mcp_instructions`, `local_md_template` |
 
-The database path comes only from `--database`: it holds the agent content and project commands, so a cloned repo must not choose it.
+The database path comes only from `--database`: it holds the agent content and project commands, so a cloned repo must not choose it. Nor may it choose the project: a `project` in `./.whackamole.yaml` is refused.
 
 ## Agent Crews
 
@@ -59,7 +60,7 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 - **Plan:** the coder's steps, and who was consulted or is to review, for the user to follow. `open_crew` and the reviewers record the agents' part. It gates nothing, and "done" is the agent's own claim.
 - **Findings:** review results, stored per task. `FindingStore` decides who may change what. Unclosed findings block deleting or cleaning up their task, but deleting the project removes them.
 - **Prompts:** the rules agents follow are in [`internal/cli/prompts/`](../internal/cli/prompts/), each rule in one file only.
-- **Allowed directories:** a task can be filed under any project, by agents too, so a project's commands and `auto` mode apply only in directories the user listed for it ([`directories.go`](../internal/db/directories.go)). Tasks themselves are not restricted.
+- **Allowed directories:** a task can be filed under any project, by agents too, so a project's commands and `auto` mode apply only in directories the user listed for it, which also make it the default project there ([`directories.go`](../internal/db/directories.go)). Tasks themselves are not restricted.
 - **Project commands:** one lookup gives both the commands an agent is told about and what a checker may do unprompted ([`mcp_commands.go`](../internal/cli/mcp_commands.go)), so they cannot drift. A running session may learn of a new command before it is permitted to run it: permissions are set only when a session is started or woken.
 
 ### Trust Model

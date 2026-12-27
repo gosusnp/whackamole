@@ -353,7 +353,10 @@ func registerDirectoryHandlers(mux *http.ServeMux, projects *db.ProjectStore, st
 			writeError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]types.DirectoryPath{"path": added})
+		writeJSON(w, http.StatusCreated, struct {
+			Path    types.DirectoryPath `json:"path"`
+			Warning string              `json:"warning,omitempty"`
+		}{added, tieWarning(store, p.Key, added)})
 	})
 
 	mux.HandleFunc("DELETE /api/projects/{id}/directories", func(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,18 @@ describe('AllowedDirectories', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
+  it('warns under a directory that other projects list', async () => {
+    mockFetch.mockResolvedValueOnce(ok([]));
+    mockFetch.mockResolvedValueOnce(ok({ path: '/home/me/app', warning: 'Also listed by web' }));
+    render(<AllowedDirectories projectId={3} open />);
+
+    await screen.findByText(/No directories yet/);
+    fireEvent.input(input(), { target: { value: '~/app' } });
+    fireEvent.submit(input().closest('form')!);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Also listed by web');
+  });
+
   it('adds a directory as the server stores it, then removes it', async () => {
     mockFetch.mockResolvedValueOnce(ok([]));
     mockFetch.mockResolvedValueOnce(ok({ path: '/home/me/app' }));

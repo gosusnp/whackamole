@@ -144,3 +144,45 @@ func (s *DirectoryStoreTestSuite) TestRemovedWithProject() {
 	s.Require().NoError(err)
 	s.Empty(paths)
 }
+
+func (s *DirectoryStoreTestSuite) TestProjectsFor() {
+	other, err := s.projects.Create("Other", "other")
+	s.Require().NoError(err)
+	repo, nested, sub := s.mkdir("repo"), s.mkdir("repo/nested"), s.mkdir("repo/nested/sub")
+	outside := s.mkdir("outside")
+	for _, add := range []struct {
+		id   types.ProjectID
+		path string
+	}{{s.project.ID, repo}, {other.ID, repo}, {other.ID, nested}} {
+		_, err = s.store.Add(add.id, add.path)
+		s.Require().NoError(err)
+	}
+	projectsFor := func(dir string) []types.ProjectKey {
+		keys, _, err := s.store.ProjectsFor(dir)
+		s.Require().NoError(err)
+		return keys
+	}
+
+	s.Equal([]types.ProjectKey{"myapp", "other"}, projectsFor(repo))
+	s.Equal([]types.ProjectKey{"other"}, projectsFor(sub))
+	s.Empty(projectsFor(outside))
+
+	// A symlink leading out of a listed directory is not in it.
+	s.Require().NoError(os.Symlink(outside, filepath.Join(repo, "out")))
+	s.Empty(projectsFor(filepath.Join(repo, "out")))
+
+	// Unreadable is not the same as unlisted.
+	_, _, err = s.store.ProjectsFor(filepath.Join(repo, "missing"))
+	s.Error(err)
+
+	// A key that fails validation never reaches agents.
+	_, err = s.db.Exec("UPDATE projects SET key = 'bad key' WHERE id = ?", other.ID)
+	s.Require().NoError(err)
+	// Nor does it leave the directory to a listed parent, or to the project tied
+	// with it.
+	for _, dir := range []string{sub, repo} {
+		_, _, err = s.store.ProjectsFor(dir)
+		s.ErrorIs(err, ErrInvalid, dir)
+		s.NotContains(err.Error(), "bad key")
+	}
+}

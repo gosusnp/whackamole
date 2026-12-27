@@ -17,11 +17,16 @@ import (
 
 var projectDirCmd = &cobra.Command{
 	Use:   "dir",
-	Short: "Choose the directories where a project's commands and auto mode apply",
-	Long: `Choose the directories where a project's commands and auto checker mode apply.
+	Short: "Choose the directories that use a project",
+	Long: `Choose the directories of a project.
 
-A crew started in one of them, or in a directory inside it, gets both. Elsewhere
-it starts without them, whichever project its task is in. A git worktree outside
+In one of them, or in a directory inside it, agents and whack commands use this
+project unless told otherwise. Where several projects list directories, the
+nearest one wins. If several list the same one, whack commands there need -p and
+agents are told to ask.
+
+The project's commands and auto checker mode apply there too. Elsewhere a crew
+starts without them, whichever project its task is in. A git worktree outside
 a listed directory is not covered: add it too.
 
 A change applies to checkers started or woken afterwards.`,
@@ -43,6 +48,7 @@ var projectDirAddCmd = &cobra.Command{
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Added to %s: %s\n", p.Key, added)
+			printAddedUse(cmd.OutOrStdout(), database, p.Key, added)
 			fmt.Fprintln(cmd.OutOrStdout(), "Checkers started or woken from now on in it, or in a directory inside it, "+
 				"get the project's commands and checker mode.")
 			return nil
@@ -61,7 +67,7 @@ var projectDirListCmd = &cobra.Command{
 				return err
 			}
 			if len(paths) == 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "No directories for %s: its commands and auto mode apply nowhere.\n", p.Key)
+				fmt.Fprintf(cmd.OutOrStdout(), "No directories for %s: no directory uses it by default, and its commands and auto mode apply nowhere.\n", p.Key)
 				return nil
 			}
 			for _, path := range paths {
@@ -87,10 +93,36 @@ var projectDirRmCmd = &cobra.Command{
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Removed from %s: %s\n", p.Key, removed)
+			fmt.Fprintf(cmd.OutOrStdout(), "It no longer makes %s the project there, unless a listed parent does.\n", p.Key)
 			fmt.Fprintln(cmd.OutOrStdout(), "Running checkers keep their permissions until stopped and woken.")
 			return nil
 		})
 	},
+}
+
+// printAddedUse says which project dir, just added for key, now stands for.
+func printAddedUse(out io.Writer, database *sql.DB, key types.ProjectKey, dir types.DirectoryPath) {
+	if warning := tieWarning(db.NewDirectoryStore(database), key, dir); warning != "" {
+		fmt.Fprintln(out, warning)
+		return
+	}
+	fmt.Fprintln(out, "whack commands there, and agents that connect from now on, use this project, "+
+		"unless a nearer directory says otherwise.")
+}
+
+// tieWarning says that dir, just added for key, does not settle the project
+// there. It is empty if it does.
+func tieWarning(store *db.DirectoryStore, key types.ProjectKey, dir types.DirectoryPath) string {
+	others, err := store.AlsoListedBy(key, dir)
+	if err != nil {
+		// The directory is added: this only leaves what it stands for unknown.
+		return fmt.Sprintf("Could not tell which project is used there: %v", err)
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Also listed by %s: whack commands there now need -p <key>, and agents are told to ask.",
+		joinKeys(others, ", "))
 }
 
 // argDirectory returns the directory named by args, the current one by default.

@@ -48,12 +48,14 @@ curl -sSL https://raw.githubusercontent.com/gosusnp/whackamole/main/install.sh |
 ### 1. Initialize a Project
 ```bash
 whack project add "My App" --key myapp
-whack config set-local project myapp  # writes .whackamole.yaml in the current directory, scoping this project to the repo
+whack project dir add myapp            # makes it the project of the current directory
 ```
 
-`~/.whackamole.yaml` and `./.whackamole.yaml` set the default project; the latter wins. Data is in `~/.local/share/whackamole/whackamole.db` unless you pass `--database <path>`.
+In a project's [allowed directories](#-agent-crews), agents and `whack` commands use that project, the nearest directory winning. Elsewhere, `whack` commands use `project` from `~/.whackamole.yaml`. `-p <key>` overrides both, and `whack config show` says which applies. Data is in `~/.local/share/whackamole/whackamole.db` unless you pass `--database <path>`.
 
 **Upgrading:** config files can no longer set `database`, and `whack` fails until you remove the line. Existing database files are not moved: pass `--database` to keep using one. Agents use the default database unless the [MCP server](#-agent-configuration) is pinned too. If the MCP server fails to start in a folder, run `whack config show` there to see why.
+
+**Upgrading:** `./.whackamole.yaml` can no longer set `project`, and `whack` commands fail until you remove the line. Then run `whack project dir add <key>` in that directory, which also applies the project's [commands](#-project-commands) and `auto` mode there.
 
 ### 2. Manage via CLI
 ```bash

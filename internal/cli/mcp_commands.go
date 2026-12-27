@@ -74,8 +74,8 @@ func withheldNote(key types.ProjectKey, dir string) string {
 		return note + "It cannot be allowed: its path has characters that cannot be printed."
 	}
 	return note + fmt.Sprintf("To allow it, they can run `whack project dir add %s %s` "+
-		"or use Crew settings in the web UI. Allowing it applies to checkers started or woken afterwards.",
-		shellQuote(string(key)), shellQuote(dir))
+		"or use Crew settings in the web UI. It also makes %s the default project there. Allowing it applies to checkers started or woken afterwards.",
+		shellQuote(string(key)), shellQuote(dir), key)
 }
 
 // shellQuote returns s as one word of a POSIX shell. The user may paste it, and

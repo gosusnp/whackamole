@@ -11,59 +11,47 @@ import (
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var configCmd = &cobra.Command{
 	Use:   "config",
 	Short: "Manage configuration",
 	Long:  `Manage whack configuration, both local CLI settings and global database settings.`,
+	// Without these, cobra prints the help for an unknown subcommand and reports
+	// success.
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return cmd.Help()
+	},
 }
 
 var configShowCmd = &cobra.Command{
 	Use:   "show",
 	Short: "Print the CLI configuration",
-	Long:  `Print the CLI configuration whack is using (database path, default project).`,
+	Long:  `Print the database path, the project whack uses in this directory and where that comes from.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Fprintf(cmd.OutOrStdout(), "database: %s\n", getDBPath(cmd))
-		fmt.Fprintf(cmd.OutOrStdout(), "project: %s\n", viper.GetString("project"))
+		choice, err := configuredProject(cmd)
+		if err != nil {
+			// Reported, not returned: this command is for finding out what is wrong.
+			choice.source = err.Error()
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "project: %s\n", choice.key)
+		fmt.Fprintf(cmd.OutOrStdout(), "project source: %s\n", choice.source)
 	},
 }
 
-var configSetLocalCmd = &cobra.Command{
-	Use:   "set-local <key> <value>",
-	Short: "Set a local configuration value in .whackamole.yaml",
-	Args:  cobra.ExactArgs(2),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		key := args[0]
-		value := args[1]
-
-		if key == "database" {
-			return fmt.Errorf("config files can no longer set database: pass --database <path>")
-		}
-		if key != "project" {
-			return fmt.Errorf("invalid config key: %s (must be 'project')", key)
-		}
-
-		localViper := viper.New()
-		localViper.SetConfigFile(".whackamole.yaml")
-		localViper.SetConfigType("yaml")
-
-		if _, err := os.Stat(".whackamole.yaml"); err == nil {
-			if err := localViper.ReadInConfig(); err != nil {
-				return fmt.Errorf("error reading local config: %w", err)
-			}
-		}
-
-		localViper.Set(key, value)
-
-		if err := localViper.WriteConfigAs(".whackamole.yaml"); err != nil {
-			return fmt.Errorf("error writing local config: %w", err)
-		}
-
-		fmt.Fprintf(cmd.OutOrStdout(), "Updated local config: %s = %s\n", key, value)
-		return nil
-	},
+// configuredProject resolves the project, opening the database only if needed.
+func configuredProject(cmd *cobra.Command) (projectChoice, error) {
+	if cmd.Flags().Changed("project") {
+		return resolveProject(cmd, nil)
+	}
+	database, err := db.Open(getDBPath(cmd))
+	if err != nil {
+		return projectChoice{}, err
+	}
+	defer database.Close()
+	return resolveProject(cmd, database)
 }
 
 var configSetCmd = &cobra.Command{
@@ -122,12 +110,13 @@ var configWriteLocalMDsCmd = &cobra.Command{
 	Short: "Write or update CLAUDE.local.md and GEMINI.local.md with configured template",
 	Long:  `Write or update CLAUDE.local.md and GEMINI.local.md in the current directory using the global local_md_template.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		projectKey := getProjectKey(cmd)
-		if projectKey == "" {
-			return fmt.Errorf("no project key specified (use -p or set project in .whackamole.yaml)")
-		}
-
 		database, err := db.Open(getDBPath(cmd))
+		if err != nil {
+			return err
+		}
+		defer database.Close()
+
+		projectKey, err := getProjectKey(cmd, database)
 		if err != nil {
 			return err
 		}
@@ -143,7 +132,7 @@ var configWriteLocalMDsCmd = &cobra.Command{
 		}
 
 		template := config.Value
-		content := strings.ReplaceAll(template, "$PROJECT_KEY", projectKey)
+		content := strings.ReplaceAll(template, "$PROJECT_KEY", string(projectKey))
 
 		files := []string{"CLAUDE.local.md", "GEMINI.local.md"}
 		for _, filename := range files {
@@ -201,7 +190,6 @@ func updateLocalMD(filename, content string) error {
 
 func init() {
 	configCmd.AddCommand(configShowCmd)
-	configCmd.AddCommand(configSetLocalCmd)
 	configCmd.AddCommand(configSetCmd)
 	configCmd.AddCommand(configListCmd)
 	configCmd.AddCommand(configWriteLocalMDsCmd)

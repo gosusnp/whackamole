@@ -26,7 +26,7 @@ func TestCrewPrompt(t *testing.T) {
 		assert.Equal(t, role != types.RoleCoder, strings.Contains(rules, "## Checkers"))
 	}
 
-	for _, role := range []types.Role{"refactoring", "base", "checker", "brief", "instructions"} {
+	for _, role := range []types.Role{"refactoring", "base", "checker", "brief", "instructions", "project"} {
 		_, err := crewPrompt(role)
 		assert.Error(t, err, role)
 	}
@@ -36,10 +36,26 @@ func TestServerInstructions(t *testing.T) {
 	identified := callerSession{id: "session-1"}
 	assert.Contains(t, instructionsPrompt, "register_session")
 
-	assert.Equal(t, instructionsPrompt, serverInstructions(identified, ""))
-	assert.Equal(t, instructionsPrompt+"\nBe helpful", serverInstructions(identified, "Be helpful"))
-	assert.Equal(t, "Be helpful", serverInstructions(callerSession{}, "Be helpful"))
-	assert.Empty(t, serverInstructions(callerSession{}, ""))
+	assert.Equal(t, instructionsPrompt, serverInstructions(identified, "", ""))
+	assert.Equal(t, instructionsPrompt+"\nThe project\nBe helpful",
+		serverInstructions(identified, "The project", "Be helpful"))
+	// An unidentified session still needs the project.
+	assert.Equal(t, "The project\nBe helpful", serverInstructions(callerSession{}, "The project", "Be helpful"))
+	assert.Empty(t, serverInstructions(callerSession{}, "", ""))
+}
+
+func TestProjectPrompt(t *testing.T) {
+	line, err := projectPrompt(nil)
+	require.NoError(t, err)
+	assert.Empty(t, line)
+
+	line, err = projectPrompt([]types.ProjectKey{"app"})
+	require.NoError(t, err)
+	assert.Contains(t, line, "project key for this directory is `app`")
+
+	line, err = projectPrompt([]types.ProjectKey{"api", "web"})
+	require.NoError(t, err)
+	assert.Contains(t, line, "several whack projects: `api`, `web`.")
 }
 
 func TestMCPServerSendsInstructions(t *testing.T) {
@@ -65,4 +81,28 @@ func TestMCPServerSendsInstructions(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(out, &initialized))
 	assert.Equal(t, instructionsPrompt+"\nBe helpful", initialized.Result.Instructions)
+}
+
+func TestMCPServerNamesProject(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	path := filepath.Join(t.TempDir(), "whack.db")
+	database, err := db.Open(path)
+	require.NoError(t, err)
+	defer database.Close()
+	project, err := db.NewProjectStore(database, db.NewHistoryStore(database)).Create("App", "app")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	_, err = db.NewDirectoryStore(database).Add(project.ID, dir)
+	require.NoError(t, err)
+	t.Chdir(dir)
+
+	s, err := createMCPServer(path)
+	require.NoError(t, err)
+	response := s.HandleMessage(context.Background(), json.RawMessage(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`))
+
+	out, err := json.Marshal(response)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "project key for this directory is `app`")
+	assert.NotContains(t, string(out), dir)
 }

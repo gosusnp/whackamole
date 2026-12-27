@@ -477,6 +477,19 @@ func TestUIAPI(t *testing.T) {
 		}
 		assert.Equal(t, http.StatusNoContent, remove())
 		assert.Equal(t, http.StatusNotFound, remove())
+
+		// A directory another project lists is added, with a warning.
+		other, err := db.NewProjectStore(database, history).Create("Twin", "twin")
+		require.NoError(t, err)
+		_, err = db.NewDirectoryStore(database).Add(other.ID, dir)
+		require.NoError(t, err)
+		body, err := json.Marshal(map[string]string{"path": dir})
+		require.NoError(t, err)
+		added, err := http.Post(url, "application/json", bytes.NewBuffer(body))
+		require.NoError(t, err)
+		var result map[string]string
+		require.NoError(t, json.NewDecoder(added.Body).Decode(&result))
+		assert.Contains(t, result["warning"], "Also listed by twin")
 	})
 
 	t.Run("ProjectCommands", func(t *testing.T) {

@@ -17,7 +17,11 @@ import (
 var (
 	cfgFile   string
 	configErr error
+	// projectErr reports a folder's config file that still names a project.
+	projectErr error
 )
+
+const localConfigFile = ".whackamole.yaml"
 
 var rootCmd = &cobra.Command{
 	Use:   "whack",
@@ -44,28 +48,32 @@ func init() {
 		defaultDBPath = filepath.Join(home, ".local", "share", "whackamole", "whackamole.db")
 	}
 
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ~/.whackamole.yaml and then ./.whackamole.yaml)")
+	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ~/.whackamole.yaml)")
 	rootCmd.PersistentFlags().String("database", defaultDBPath, "path to the sqlite database")
-	rootCmd.PersistentFlags().StringP("project", "p", "", "default project key")
+	rootCmd.PersistentFlags().StringP("project", "p", "", "project key (default: the current directory's project, else the config file's)")
 }
 
-// initConfig reads the config files. Only project is taken from them: a folder's
-// file comes with its repository, which must not choose the database.
+// initConfig reads the config files. Only project is taken from them, and never
+// from the folder's file: it comes with its repository. That file is still read
+// to refuse a database or a project it sets.
 func initConfig() {
 	_ = viper.BindPFlag("project", rootCmd.PersistentFlags().Lookup("project"))
 
 	var paths []string
+	var homeInfo os.FileInfo
 	if cfgFile != "" {
 		paths = []string{cfgFile}
 	} else {
 		if home, err := os.UserHomeDir(); err == nil {
-			paths = append(paths, filepath.Join(home, ".whackamole.yaml"))
+			path := filepath.Join(home, localConfigFile)
+			paths = append(paths, path)
+			homeInfo, _ = os.Stat(path)
 		}
-		// Read last, so that it wins.
-		paths = append(paths, ".whackamole.yaml")
+		paths = append(paths, localConfigFile)
 	}
 
 	project := ""
+	projectErr = nil
 	var setDatabase []string
 	for _, path := range paths {
 		file := viper.New()
@@ -73,8 +81,24 @@ func initConfig() {
 		if err := file.ReadInConfig(); err != nil {
 			continue
 		}
+		// In the home directory, the folder's file is the home one.
+		folderFile := cfgFile == "" && path == localConfigFile
+		if folderFile {
+			info, err := os.Stat(path)
+			folderFile = err != nil || homeInfo == nil || !os.SameFile(info, homeInfo)
+		}
 		if file.IsSet("project") {
-			project = file.GetString("project")
+			if folderFile {
+				abs := path
+				if a, err := filepath.Abs(path); err == nil {
+					abs = a
+				}
+				// The value is left out: it may come from a cloned repository.
+				projectErr = fmt.Errorf("%s sets project, which it can no longer do. Remove that line, then run "+
+					"`whack project dir add <key>`, which also applies that project's commands and checker mode there", abs)
+			} else {
+				project = file.GetString("project")
+			}
 		}
 		if file.IsSet("database") {
 			if abs, err := filepath.Abs(path); err == nil {
@@ -104,8 +128,8 @@ func databaseKeyError(files []string) error {
 		"note its path and pass it as --database <path>. Then remove the line", strings.Join(files, " and "), verb)
 }
 
-// checkConfig fails every command while a config file sets database, rather than
-// let it use another database than the user expects.
+// checkConfig fails commands while a config file sets what it cannot, rather than
+// let them use another database or project than the user expects.
 func checkConfig(cmd *cobra.Command, _ []string) error {
 	// These must work anywhere: a shell may run completion as it starts.
 	switch {
@@ -114,22 +138,20 @@ func checkConfig(cmd *cobra.Command, _ []string) error {
 		cmd.HasParent() && cmd.Parent().Name() == "completion":
 		return nil
 	}
-	if configErr != nil {
+	err := configErr
+	// The MCP server never takes a project from that file, and agents would lose
+	// every tool.
+	if err == nil && cmd != mcpCmd && cmd != mcpServeCmd {
+		err = projectErr
+	}
+	if err != nil {
 		// The usage text would bury the error.
 		cmd.SilenceUsage = true
 	}
-	return configErr
+	return err
 }
 
 func getDBPath(cmd *cobra.Command) string {
 	path, _ := cmd.Flags().GetString("database")
 	return path
-}
-
-func getProjectKey(cmd *cobra.Command) string {
-	if cmd.Flags().Changed("project") {
-		val, _ := cmd.Flags().GetString("project")
-		return val
-	}
-	return viper.GetString("project")
 }

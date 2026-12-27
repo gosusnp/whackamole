@@ -31,20 +31,20 @@ var taskAddCmd = &cobra.Command{
 	Short: "Add a new task",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		projectKey := getProjectKey(cmd)
-		if projectKey == "" {
-			return fmt.Errorf("project key is required (use --project or set it in config)")
-		}
-
 		database, err := db.Open(getDBPath(cmd))
 		if err != nil {
 			return err
 		}
 		defer database.Close()
 
+		projectKey, err := getProjectKey(cmd, database)
+		if err != nil {
+			return err
+		}
+
 		history := db.NewHistoryStore(database)
 		pStore := db.NewProjectStore(database, history)
-		p, err := pStore.GetByKey(types.ProjectKey(projectKey))
+		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
@@ -65,20 +65,20 @@ var taskListCmd = &cobra.Command{
 	Short: "List tasks for a project",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		projectKey := getProjectKey(cmd)
-		if projectKey == "" {
-			return fmt.Errorf("project key is required (use --project or set it in config)")
-		}
-
 		database, err := db.Open(getDBPath(cmd))
 		if err != nil {
 			return err
 		}
 		defer database.Close()
 
+		projectKey, err := getProjectKey(cmd, database)
+		if err != nil {
+			return err
+		}
+
 		history := db.NewHistoryStore(database)
 		pStore := db.NewProjectStore(database, history)
-		p, err := pStore.GetByKey(types.ProjectKey(projectKey))
+		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
@@ -220,20 +220,20 @@ var taskClearFinishedCmd = &cobra.Command{
 	Short: "Clear all completed and closed tasks for a project",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		projectKey := getProjectKey(cmd)
-		if projectKey == "" {
-			return fmt.Errorf("project key is required (use --project or set it in config)")
-		}
-
 		database, err := db.Open(getDBPath(cmd))
 		if err != nil {
 			return err
 		}
 		defer database.Close()
 
+		projectKey, err := getProjectKey(cmd, database)
+		if err != nil {
+			return err
+		}
+
 		history := db.NewHistoryStore(database)
 		pStore := db.NewProjectStore(database, history)
-		p, err := pStore.GetByKey(types.ProjectKey(projectKey))
+		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
@@ -244,7 +244,7 @@ var taskClearFinishedCmd = &cobra.Command{
 			return err
 		}
 
-		fmt.Fprintf(cmd.OutOrStdout(), "Cleared finished tasks for project %s.\n", p.Name)
+		fmt.Fprintf(cmd.OutOrStdout(), "Cleared finished tasks for project %s (%s).\n", p.Name, p.Key)
 		return nil
 	},
 }

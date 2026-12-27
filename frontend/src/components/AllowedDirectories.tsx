@@ -22,16 +22,25 @@ interface DirectoryEntryProps {
   disabled: boolean;
   /** Why removing this directory failed. */
   error?: string;
+  /** What adding this directory did not settle. */
+  warning?: string;
   onRemove: () => void;
 }
 
-function DirectoryEntry({ path, disabled, error, onRemove }: DirectoryEntryProps) {
+function DirectoryEntry({ path, disabled, error, warning, onRemove }: DirectoryEntryProps) {
   return (
     <li className="entry-card">
       <div className="directory-row">
         <span className="directory-path">{path}</span>
         <ConfirmRemoveButton name={path} disabled={disabled} onRemove={onRemove} />
       </div>
+      {warning && (
+        <div role="alert">
+          <Text small className="text-danger">
+            {warning}
+          </Text>
+        </div>
+      )}
       {error && (
         <div role="alert">
           <Text small className="text-danger">
@@ -49,6 +58,7 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
   const [path, setPath] = useState('');
   // `at` is the directory the user acted on, or null for the add form.
   const [error, setError] = useState<{ at: string | null; message: string } | null>(null);
+  const [warning, setWarning] = useState<{ at: string; message: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [changed, setChanged] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -61,6 +71,7 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
     setLoadError(false);
     setPath('');
     setError(null);
+    setWarning(null);
     setChanged(false);
     fetch(url)
       .then(async (res) => {
@@ -85,6 +96,7 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
   ) => {
     setPending(true);
     setError(null);
+    setWarning(null);
     try {
       const res = await request();
       if (!res.ok) {
@@ -117,7 +129,8 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
           body: JSON.stringify({ path: path.trimStart() }),
         }),
       async (res) => {
-        const added = (await res.json()) as { path: string };
+        const added = (await res.json()) as { path: string; warning?: string };
+        if (added.warning) setWarning({ at: added.path, message: added.warning });
         setPaths((prev) => [...(prev ?? []), added.path]);
         setPath('');
       },
@@ -137,8 +150,8 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
         Allowed directories
       </Heading>
       <Text small muted>
-        The project's commands and auto mode apply only in these directories and the directories
-        inside them.
+        In these directories and the directories inside them, agents and the CLI use this project,
+        and its commands and auto mode apply.
       </Text>
       {loadError ? (
         <div role="alert">
@@ -162,6 +175,7 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
                   path={p}
                   disabled={pending}
                   error={error?.at === p ? error.message : undefined}
+                  warning={warning?.at === p ? warning.message : undefined}
                   onRemove={() => handleRemove(p)}
                 />
               ))}

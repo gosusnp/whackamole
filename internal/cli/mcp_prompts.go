@@ -22,6 +22,7 @@ var (
 	instructionsPrompt = readPrompt("instructions")
 	briefTemplate      = template.Must(template.New("brief").Parse(readPrompt("brief")))
 	commandsTemplate   = template.Must(template.New("commands").Parse(readPrompt("commands")))
+	projectTemplate    = template.Must(template.New("project").Parse(readPrompt("project")))
 )
 
 // readPrompt returns an embedded prompt that must exist.
@@ -74,17 +75,34 @@ func commandsPrompt(role types.Role, commands []types.ProjectCommand) (string, e
 	return b.String(), nil
 }
 
+// projectPrompt tells a session which project its directory is listed for. It is
+// empty without one.
+func projectPrompt(keys []types.ProjectKey) (string, error) {
+	if len(keys) == 0 {
+		return "", nil
+	}
+	var b strings.Builder
+	if err := projectTemplate.Execute(&b, keys); err != nil {
+		return "", fmt.Errorf("failed to name the project: %w", err)
+	}
+	return b.String(), nil
+}
+
 // serverInstructions returns what a session is told when it connects: how to
-// get its rules, then the user's configured instructions. Only a session that
-// can be identified can register, so others get the configured ones alone.
-func serverInstructions(caller callerSession, configured string) string {
-	if caller.id == "" {
-		return configured
+// get its rules, its project, then the user's configured instructions. Only a
+// session that can be identified can register, so others get no rules.
+// The configured text goes last: a client may cut long instructions short.
+func serverInstructions(caller callerSession, project, configured string) string {
+	var parts []string
+	if caller.id != "" {
+		parts = append(parts, instructionsPrompt)
 	}
-	if configured == "" {
-		return instructionsPrompt
+	for _, part := range []string{project, configured} {
+		if part != "" {
+			parts = append(parts, part)
+		}
 	}
-	return instructionsPrompt + "\n" + configured
+	return strings.Join(parts, "\n")
 }
 
 func briefPrompt(data briefData) (string, error) {

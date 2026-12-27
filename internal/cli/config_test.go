@@ -18,6 +18,7 @@ import (
 func TestConfigCmd(t *testing.T) {
 	// Reset viper for this test
 	viper.Reset()
+	t.Chdir(t.TempDir())
 	useDatabase(t, "test-db.db")
 	viper.Set("project", "test-project")
 
@@ -28,28 +29,19 @@ func TestConfigCmd(t *testing.T) {
 	err := rootCmd.Execute()
 	assert.NoError(t, err)
 
-	expected := "database: test-db.db\nproject: test-project\n"
+	expected := "database: test-db.db\nproject: test-project\nproject source: ~/.whackamole.yaml\n"
 	assert.Equal(t, expected, b.String())
 }
 
-func TestConfigSetLocalCmd(t *testing.T) {
-	// Clean up any existing .whackamole.yaml
-	os.Remove(".whackamole.yaml")
-	defer os.Remove(".whackamole.yaml")
+func TestConfigRefusesUnknownSubcommand(t *testing.T) {
+	viper.Reset()
+	t.Chdir(t.TempDir())
+	rootCmd.SetOut(&bytes.Buffer{})
+	rootCmd.SetErr(&bytes.Buffer{})
+	rootCmd.SetArgs([]string{"config", "set-local", "project", "p1"})
 
-	b := bytes.NewBufferString("")
-	rootCmd.SetOut(b)
-	rootCmd.SetArgs([]string{"config", "set-local", "project", "my-project"})
-
-	err := rootCmd.Execute()
-	assert.NoError(t, err)
-
-	assert.Contains(t, b.String(), "Updated local config: project = my-project")
-
-	// Verify file content
-	data, err := os.ReadFile(".whackamole.yaml")
-	assert.NoError(t, err)
-	assert.Contains(t, string(data), "project: my-project")
+	assert.ErrorContains(t, rootCmd.Execute(), `unknown command "set-local"`)
+	assert.NoFileExists(t, ".whackamole.yaml")
 }
 
 func TestConfigGlobalCmd(t *testing.T) {
@@ -200,15 +192,36 @@ func TestConfigFiles(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
 	}
 
-	// The folder's file wins over the home one.
+	useDatabase(t, filepath.Join(dir, "whack.db"))
+
+	// Only the home file sets the default. The folder's is refused, and its value
+	// is not shown.
 	write(homeFile, "project: from-home\n")
+	write(".whackamole.yaml", "project: from-folder\n")
+	for _, args := range [][]string{{"config", "show"}, {"project", "list"}, {"task", "list", "-p", "p1"}} {
+		out, err := run(args...)
+		require.ErrorContains(t, err, ".whackamole.yaml sets project", args)
+		assert.NotContains(t, out, "from-folder")
+		assert.NotContains(t, out, "Usage:")
+	}
+	_, err := run("version")
+	assert.NoError(t, err)
+
+	// The flag's value outlives a run of rootCmd.
+	project := rootCmd.PersistentFlags().Lookup("project")
+	require.NoError(t, project.Value.Set(""))
+	project.Changed = false
+
+	// The MCP server does not use the file, so it still runs.
+	assert.NoError(t, checkConfig(mcpCmd, nil))
+	assert.NoError(t, checkConfig(mcpServeCmd, nil))
+
+	// In the home directory the two are one file.
+	t.Chdir(home)
 	out, err := run("config", "show")
 	require.NoError(t, err)
 	assert.Contains(t, out, "project: from-home")
-	write(".whackamole.yaml", "project: from-folder\n")
-	out, err = run("config", "show")
-	require.NoError(t, err)
-	assert.Contains(t, out, "project: from-folder")
+	t.Chdir(dir)
 
 	// Neither file may choose the database, however the key is written.
 	planted := filepath.Join(dir, "planted.db")
@@ -217,7 +230,7 @@ func TestConfigFiles(t *testing.T) {
 		write(".whackamole.yaml", "")
 		write(path, "DataBase: "+planted+"\n")
 
-		for _, args := range [][]string{{"project", "list"}, {"mcp"}, {"config", "show"}, {"config", "set-local", "project", "p1"}} {
+		for _, args := range [][]string{{"project", "list"}, {"mcp"}, {"config", "show"}} {
 			out, err = run(args...)
 			require.ErrorContains(t, err, "sets database", args)
 			assert.ErrorContains(t, err, filepath.Base(path))
@@ -246,7 +259,4 @@ func TestConfigFiles(t *testing.T) {
 	require.ErrorContains(t, err, "other.yaml sets database")
 	assert.NoFileExists(t, planted)
 	cfgFile = ""
-
-	_, err = run("config", "set-local", "database", "x.db")
-	assert.ErrorContains(t, err, "pass --database")
 }
