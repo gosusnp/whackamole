@@ -51,11 +51,18 @@ whack project add "My App" --key myapp
 whack project dir add myapp            # makes it the project of the current directory
 ```
 
-In a project's [allowed directories](#-agent-crews), agents and `whack` commands use that project, the nearest directory winning. Elsewhere, `whack` commands use `project` from `~/.whackamole.yaml`. `-p <key>` overrides both, and `whack config show` says which applies. Data is in `~/.local/share/whackamole/whackamole.db` unless you pass `--database <path>`.
+In a project's [allowed directories](#-agent-crews), agents and `whack` commands use that project, the nearest directory winning.
 
-**Upgrading:** config files can no longer set `database`, and `whack` fails until you remove the line. Existing database files are not moved: pass `--database` to keep using one. Agents use the default database unless the [MCP server](#-agent-configuration) is pinned too. If the MCP server fails to start in a folder, run `whack config show` there to see why.
+`~/.whackamole.yaml`, or the file passed with `--config`, can set:
 
-**Upgrading:** `./.whackamole.yaml` can no longer set `project`, and `whack` commands fail until you remove the line. Then run `whack project dir add <key>` in that directory, which also applies the project's [commands](#-project-commands) and `auto` mode there.
+| Key | Sets | Overridden by |
+| :--- | :--- | :--- |
+| `project` | The project of `whack` commands outside allowed directories | allowed directories, `-p <key>` |
+| `database` | The database file, as an absolute or `~/` path. Default: `~/.local/share/whackamole/whackamole.db` | `--database <path>` |
+
+`whack config show` says which apply.
+
+**Upgrading:** `./.whackamole.yaml` is no longer read, and `whack`, the MCP server included, does not run in a directory that has one. If it sets `database`, move the line to `~/.whackamole.yaml` as an absolute path. Delete the file. If it set `project`, then run `whack project dir add <key>` in that directory, which also applies the project's [commands](#-project-commands) and `auto` mode there. If the MCP server fails to start in a folder, run `whack config show` there to see why.
 
 ### 2. Manage via CLI
 ```bash

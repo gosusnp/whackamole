@@ -99,7 +99,7 @@ func TestTaskCommands(t *testing.T) {
 		setup()
 		run := func(args ...string) (string, error) {
 			// Cobra keeps flags marked as changed between executions.
-			taskUpdateCmd.Flags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
+			taskUpdateCmd.LocalFlags().VisitAll(func(f *pflag.Flag) { f.Changed = false })
 			b := bytes.NewBufferString("")
 			rootCmd.SetOut(b)
 			rootCmd.SetErr(b)

@@ -55,7 +55,7 @@ func resolveProject(cmd *cobra.Command, database *sql.DB) (projectChoice, error)
 	if cfgFile != "" {
 		return projectChoice{key: key, source: cfgFile}, nil
 	}
-	return projectChoice{key: key, source: "~/" + localConfigFile}, nil
+	return projectChoice{key: key, source: "~/" + configFileName}, nil
 }
 
 // getProjectKey returns the key of the project a command works on.
@@ -65,7 +65,7 @@ func getProjectKey(cmd *cobra.Command, database *sql.DB) (types.ProjectKey, erro
 		return "", err
 	}
 	if choice.key == "" {
-		return "", errors.New("no project for this directory: pass -p <key>, set project in ~/" + localConfigFile +
+		return "", errors.New("no project for this directory: pass -p <key>, set project in ~/" + configFileName +
 			", or run `whack project dir add <key>`, which also applies that project's commands and checker mode here")
 	}
 	return types.ProjectKey(choice.key), nil

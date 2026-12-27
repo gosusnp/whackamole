@@ -26,9 +26,11 @@ var configCmd = &cobra.Command{
 var configShowCmd = &cobra.Command{
 	Use:   "show",
 	Short: "Print the CLI configuration",
-	Long:  `Print the database path, the project whack uses in this directory and where that comes from.`,
+	Long:  `Print the database path, the project whack uses in this directory and where each comes from.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Fprintf(cmd.OutOrStdout(), "database: %s\n", getDBPath(cmd))
+		path, source := getDB(cmd)
+		fmt.Fprintf(cmd.OutOrStdout(), "database: %s\n", path)
+		fmt.Fprintf(cmd.OutOrStdout(), "database source: %s\n", source)
 		choice, err := configuredProject(cmd)
 		if err != nil {
 			// Reported, not returned: this command is for finding out what is wrong.

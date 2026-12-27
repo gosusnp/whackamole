@@ -281,6 +281,17 @@ func TestInstallClaudeCode(t *testing.T) {
 		assert.NoFileExists(t, settings)
 	})
 
+	t.Run("forwards the database of a --config file", func(t *testing.T) {
+		_, callLog := setup(t, "echo added")
+		database := filepath.Join(t.TempDir(), "config.db")
+		cfgFile, configDatabase = "other.yaml", database
+		t.Cleanup(func() { cfgFile, configDatabase = "", "" })
+
+		_, err := install("")
+		require.NoError(t, err)
+		assert.Contains(t, read(t, callLog), "mcp serve --database "+database)
+	})
+
 	t.Run("forwards --database as an absolute path", func(t *testing.T) {
 		_, callLog := setup(t, "echo added")
 		abs, err := filepath.Abs("custom.db")

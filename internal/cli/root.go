@@ -4,7 +4,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,13 +17,18 @@ import (
 )
 
 var (
-	cfgFile   string
+	cfgFile string
+	// configErr is why no command may run: a folder's config file, or one that
+	// cannot be read.
 	configErr error
-	// projectErr reports a folder's config file that still names a project.
-	projectErr error
+	// The config file's database, and why it cannot be used.
+	configDatabase       string
+	configDatabaseSource string
+	configDatabaseErr    error
+	defaultDBPath        = "whackamole.db"
 )
 
-const localConfigFile = ".whackamole.yaml"
+const configFileName = ".whackamole.yaml"
 
 var rootCmd = &cobra.Command{
 	Use:   "whack",
@@ -42,94 +49,127 @@ func Execute() {
 func init() {
 	cobra.OnInitialize(initConfig)
 
-	home, err := os.UserHomeDir()
-	defaultDBPath := "whackamole.db"
-	if err == nil {
+	if home, err := os.UserHomeDir(); err == nil {
 		defaultDBPath = filepath.Join(home, ".local", "share", "whackamole", "whackamole.db")
 	}
 
-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ~/.whackamole.yaml)")
-	rootCmd.PersistentFlags().String("database", defaultDBPath, "path to the sqlite database")
+	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file to use instead of ~/.whackamole.yaml")
+	// No default on the flag: the help would show it as what is used.
+	rootCmd.PersistentFlags().String("database", "", "path to the sqlite database (default: database in the config "+
+		"file, else ~/.local/share/whackamole/whackamole.db)")
 	rootCmd.PersistentFlags().StringP("project", "p", "", "project key (default: the current directory's project, else the config file's)")
 }
 
-// initConfig reads the config files. Only project is taken from them, and never
-// from the folder's file: it comes with its repository. That file is still read
-// to refuse a database or a project it sets.
+// initConfig reads the --config file, else the home one. A folder's file comes
+// with its repository, so it is read only if --config names it.
 func initConfig() {
 	_ = viper.BindPFlag("project", rootCmd.PersistentFlags().Lookup("project"))
 
-	var paths []string
-	var homeInfo os.FileInfo
-	if cfgFile != "" {
-		paths = []string{cfgFile}
-	} else {
-		if home, err := os.UserHomeDir(); err == nil {
-			path := filepath.Join(home, localConfigFile)
-			paths = append(paths, path)
-			homeInfo, _ = os.Stat(path)
-		}
-		paths = append(paths, localConfigFile)
+	configErr, configDatabaseErr = nil, nil
+	configDatabase, configDatabaseSource = "", ""
+
+	// A relative home is inside the current folder, which may be a cloned
+	// repository.
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		home = ""
 	}
 
 	project := ""
-	projectErr = nil
-	var setDatabase []string
-	for _, path := range paths {
-		file := viper.New()
-		file.SetConfigFile(path)
-		if err := file.ReadInConfig(); err != nil {
-			continue
-		}
-		// In the home directory, the folder's file is the home one.
-		folderFile := cfgFile == "" && path == localConfigFile
-		if folderFile {
-			info, err := os.Stat(path)
-			folderFile = err != nil || homeInfo == nil || !os.SameFile(info, homeInfo)
-		}
-		if file.IsSet("project") {
-			if folderFile {
-				abs := path
-				if a, err := filepath.Abs(path); err == nil {
-					abs = a
-				}
-				// The value is left out: it may come from a cloned repository.
-				projectErr = fmt.Errorf("%s sets project, which it can no longer do. Remove that line, then run "+
-					"`whack project dir add <key>`, which also applies that project's commands and checker mode there", abs)
-			} else {
-				project = file.GetString("project")
-			}
-		}
-		if file.IsSet("database") {
-			if abs, err := filepath.Abs(path); err == nil {
-				path = abs
-			}
-			if !slices.Contains(setDatabase, path) {
-				setDatabase = append(setDatabase, path)
-			}
-		}
-	}
 	// Merged even when empty, to replace what an earlier run read.
-	_ = viper.MergeConfigMap(map[string]any{"project": project})
-	configErr = databaseKeyError(setDatabase)
+	defer func() { _ = viper.MergeConfigMap(map[string]any{"project": project}) }()
+
+	homeFile := ""
+	if home != "" {
+		homeFile = filepath.Join(home, configFileName)
+	}
+	if configErr = folderFileError(homeFile, cfgFile); configErr != nil {
+		return
+	}
+
+	path, source := cfgFile, cfgFile
+	if cfgFile == "" {
+		if homeFile == "" {
+			return
+		}
+		// Lstat, so that a link to a missing file is not taken for no file.
+		if _, err := os.Lstat(homeFile); errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		path, source = homeFile, "~/"+configFileName
+	}
+
+	file := viper.New()
+	file.SetConfigFile(path)
+	if err := file.ReadInConfig(); err != nil {
+		fix := ""
+		if cfgFile == "" {
+			fix = ". Fix or remove it"
+		}
+		configErr = fmt.Errorf("cannot read config file %s: %w%s", path, err, fix)
+		return
+	}
+	project = file.GetString("project")
+
+	// A null value shows only in AllKeys, and an empty map only in Get.
+	value := file.Get("database")
+	if value == nil && !slices.Contains(file.AllKeys(), "database") {
+		return
+	}
+	configDatabaseSource = source
+	configDatabase, configDatabaseErr = databasePath(value, home)
+	if configDatabaseErr != nil {
+		configDatabaseErr = fmt.Errorf("%s: %w", path, configDatabaseErr)
+	}
 }
 
-// databaseKeyError reports the config files that set database. It leaves out the
-// value, which may come from a cloned repository.
-func databaseKeyError(files []string) error {
-	if len(files) == 0 {
+// folderFileError refuses a config file in the current folder, unless it is one
+// of allowed: the home file or the --config one. It is not read to decide.
+func folderFileError(allowed ...string) error {
+	_, err := os.Lstat(configFileName)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	verb := "sets"
-	if len(files) > 1 {
-		verb = "set"
+	// Stat both, to follow links.
+	if info, err := os.Stat(configFileName); err == nil {
+		for _, path := range allowed {
+			if other, err := os.Stat(path); err == nil && os.SameFile(info, other) {
+				return nil
+			}
+		}
 	}
-	return fmt.Errorf("%s %s database, which config files can no longer do. If you still need that database, "+
-		"note its path and pass it as --database <path>. Then remove the line", strings.Join(files, " and "), verb)
+	path, err := filepath.Abs(configFileName)
+	if err != nil {
+		path = configFileName
+	}
+	return fmt.Errorf("%s is no longer read, and whack will not run here while it exists. If it sets database, "+
+		"note the path, then pass --database or set it in ~/.whackamole.yaml as an absolute or ~/ path. Delete the file. If it set project, "+
+		"then run `whack project dir add <key>` here, which also applies that project's commands and checker mode", path)
 }
 
-// checkConfig fails commands while a config file sets what it cannot, rather than
-// let them use another database or project than the user expects.
+// databasePath checks a config file's database. A relative path would depend on
+// the folder whack runs in.
+func databasePath(value any, home string) (string, error) {
+	path, _ := value.(string)
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		if home == "" {
+			return "", errors.New("database starts with ~/, but the home directory is unknown")
+		}
+		return filepath.Join(home, rest), nil
+	}
+	if !filepath.IsAbs(path) {
+		const want = "it must be an absolute path or start with ~/"
+		if text, ok := value.(string); ok {
+			return "", fmt.Errorf("database is %q, but %s", text, want)
+		}
+		// Printed, another value would show as Go syntax.
+		return "", errors.New("database has no usable value: " + want + ". Set one or remove the line")
+	}
+	return path, nil
+}
+
+// checkConfig fails commands when the config cannot be used, rather than let them
+// use another database or project than the user expects.
 func checkConfig(cmd *cobra.Command, _ []string) error {
 	// These must work anywhere: a shell may run completion as it starts.
 	switch {
@@ -139,10 +179,9 @@ func checkConfig(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	err := configErr
-	// The MCP server never takes a project from that file, and agents would lose
-	// every tool.
-	if err == nil && cmd != mcpCmd && cmd != mcpServeCmd {
-		err = projectErr
+	// --database wins, so the file's cannot matter.
+	if err == nil && !cmd.Flags().Changed("database") {
+		err = configDatabaseErr
 	}
 	if err != nil {
 		// The usage text would bury the error.
@@ -152,6 +191,18 @@ func checkConfig(cmd *cobra.Command, _ []string) error {
 }
 
 func getDBPath(cmd *cobra.Command) string {
-	path, _ := cmd.Flags().GetString("database")
+	path, _ := getDB(cmd)
 	return path
+}
+
+// getDB returns the database path and where it comes from.
+func getDB(cmd *cobra.Command) (path, source string) {
+	flag, _ := cmd.Flags().GetString("database")
+	switch {
+	case cmd.Flags().Changed("database"):
+		return flag, "--database"
+	case configDatabase != "":
+		return configDatabase, configDatabaseSource
+	}
+	return defaultDBPath, "default"
 }

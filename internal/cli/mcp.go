@@ -79,8 +79,16 @@ func installClaudeCode(cmd *cobra.Command) error {
 	}
 
 	serverArgs := []string{"mcp", "serve"}
-	databaseSet := cmd.Flags().Changed("database")
-	if databaseSet {
+	// What set the database the server must be given. It reads the home file
+	// itself, but gets no --config.
+	databaseFrom := ""
+	switch {
+	case cmd.Flags().Changed("database"):
+		databaseFrom = "--database"
+	case cfgFile != "" && configDatabase != "":
+		databaseFrom = "The database in --config"
+	}
+	if databaseFrom != "" {
 		// The server is started in whichever project uses it.
 		database, err := filepath.Abs(getDBPath(cmd))
 		if err != nil {
@@ -88,7 +96,7 @@ func installClaudeCode(cmd *cobra.Command) error {
 		}
 		serverArgs = append(serverArgs, "--database", database)
 	}
-	if err := registerMCPServer(cmd, claudePath, append([]string{whackPath}, serverArgs...), databaseSet); err != nil {
+	if err := registerMCPServer(cmd, claudePath, append([]string{whackPath}, serverArgs...), databaseFrom); err != nil {
 		return err
 	}
 
@@ -114,7 +122,7 @@ func installClaudeCode(cmd *cobra.Command) error {
 // registerMCPServer adds command to Claude Code as the whackamole MCP server of
 // the user, so that it is there wherever the deny rule applies. A server already
 // registered is left as it is.
-func registerMCPServer(cmd *cobra.Command, claudePath string, command []string, databaseSet bool) error {
+func registerMCPServer(cmd *cobra.Command, claudePath string, command []string, databaseFrom string) error {
 	args := append([]string{"mcp", "add", "--scope", "user", "whackamole", "--"}, command...)
 	var output bytes.Buffer
 	add := exec.Command(claudePath, args...)
@@ -124,8 +132,8 @@ func registerMCPServer(cmd *cobra.Command, claudePath string, command []string, 
 	if err != nil && strings.Contains(output.String(), "already exists") {
 		fmt.Fprintln(cmd.OutOrStdout(), "whackamole is already registered for all your projects; left unchanged. "+
 			"To replace it: claude mcp remove whackamole -s user, then run this again.")
-		if databaseSet {
-			fmt.Fprintln(cmd.OutOrStdout(), "--database was not applied.")
+		if databaseFrom != "" {
+			fmt.Fprintln(cmd.OutOrStdout(), databaseFrom+" was not applied.")
 		}
 		return nil
 	}

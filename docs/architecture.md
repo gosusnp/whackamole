@@ -45,11 +45,11 @@ Agents write text the UI shows, so showing it must not send anything out: images
 
 | Where | Holds |
 | :--- | :--- |
-| `~/.whackamole.yaml` | Client settings: default project |
+| `~/.whackamole.yaml` | Client settings: default project, database path |
 | `project_directories` table | Which project a directory is for, over that default |
 | `global_config` table | Content for agents: `mcp_instructions` |
 
-The database path comes only from `--database`: it holds the agent content and project commands, so a cloned repo must not choose it. Nor may it choose the project: a `project` in `./.whackamole.yaml` is refused.
+The database holds the agent content and project commands, so a cloned repo must not choose it, nor the project: a `./.whackamole.yaml` is refused without being read ([`root.go`](../internal/cli/root.go)).
 
 ## Agent Crews
 
@@ -74,6 +74,7 @@ Agents finish a task only with `close_task`, because clearing finished tasks del
 - Other MCP clients may not ask before `close_task` or `remove_task`.
 - A full path, an alias or `bash -c` gets past the command rules.
 - Commands allowed by the user's or project's settings can still change files.
+- Whoever can write `~/.whackamole.yaml` chooses the database, and with it the project commands and allowed directories.
 - In `auto` mode a classifier judges what would have prompted, including commands that write files or reach the web UI. `auto` mode also approves edits in working directories without the classifier, so those you added outside this repository are likely editable unchecked.
 - Session IDs are left out of MCP results, so an agent is not handed what it needs to act under another's role. A shell can still get them, and so can whoever reaches the web UI, which shows them with their folders. An ID lets one act under its role, the coder's included, and `claude --resume` its conversation.
 

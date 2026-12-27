@@ -29,7 +29,7 @@ func TestConfigCmd(t *testing.T) {
 	err := rootCmd.Execute()
 	assert.NoError(t, err)
 
-	expected := "database: test-db.db\nproject: test-project\nproject source: ~/.whackamole.yaml\n"
+	expected := "database: test-db.db\ndatabase source: --database\nproject: test-project\nproject source: ~/.whackamole.yaml\n"
 	assert.Equal(t, expected, b.String())
 }
 
@@ -86,10 +86,7 @@ func TestConfigIgnoresUnprefixedEnvVars(t *testing.T) {
 }
 
 func TestDefaultDatabaseIsTemporary(t *testing.T) {
-	flag := rootCmd.PersistentFlags().Lookup("database")
-	for _, path := range []string{flag.Value.String(), flag.DefValue} {
-		assert.True(t, strings.HasPrefix(path, os.Getenv("HOME")+string(filepath.Separator)), path)
-	}
+	assert.True(t, strings.HasPrefix(defaultDBPath, os.Getenv("HOME")+string(filepath.Separator)), defaultDBPath)
 }
 
 // TestMain keeps the developer's own config files and database out of the tests.
@@ -100,13 +97,8 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("USERPROFILE", home)
-	// init() took the default from the real home. Set on the flag, not the flag
-	// set, so that it does not count as Changed.
-	flag := rootCmd.PersistentFlags().Lookup("database")
-	flag.DefValue = filepath.Join(home, "whackamole.db")
-	if err := flag.Value.Set(flag.DefValue); err != nil {
-		panic(err)
-	}
+	// init() took the default from the real home.
+	defaultDBPath = filepath.Join(home, "whackamole.db")
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
@@ -124,16 +116,28 @@ func useDatabase(t *testing.T, path string) {
 	})
 }
 
-func TestConfigFiles(t *testing.T) {
+// configTest runs rootCmd with a temporary home and current directory.
+func configTest(t *testing.T) (home, dir string, run func(...string) (string, error), write func(path, content string)) {
+	t.Helper()
 	viper.Reset()
-	home := t.TempDir()
+	home = t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := t.TempDir()
+	dir = t.TempDir()
 	t.Chdir(dir)
-	homeFile := filepath.Join(home, ".whackamole.yaml")
+	old := defaultDBPath
+	defaultDBPath = filepath.Join(home, "default.db")
+	// The flags' values outlive a run of rootCmd.
+	project := rootCmd.PersistentFlags().Lookup("project")
+	require.NoError(t, project.Value.Set(""))
+	project.Changed = false
+	t.Cleanup(func() {
+		defaultDBPath = old
+		cfgFile = ""
+	})
 
-	run := func(args ...string) (string, error) {
+	run = func(args ...string) (string, error) {
+		cfgFile = ""
 		b := bytes.NewBufferString("")
 		rootCmd.SetOut(b)
 		rootCmd.SetErr(b)
@@ -141,75 +145,139 @@ func TestConfigFiles(t *testing.T) {
 		err := rootCmd.Execute()
 		return b.String(), err
 	}
-	write := func(path, content string) {
+	write = func(path, content string) {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
 	}
+	return home, dir, run, write
+}
 
-	useDatabase(t, filepath.Join(dir, "whack.db"))
-
-	// Only the home file sets the default. The folder's is refused, and its value
-	// is not shown.
+func TestConfigRefusesFolderFile(t *testing.T) {
+	home, dir, run, write := configTest(t)
+	homeFile := filepath.Join(home, configFileName)
 	write(homeFile, "project: from-home\n")
-	write(".whackamole.yaml", "project: from-folder\n")
-	for _, args := range [][]string{{"config", "show"}, {"project", "list"}, {"task", "list", "-p", "p1"}} {
-		out, err := run(args...)
-		require.ErrorContains(t, err, ".whackamole.yaml sets project", args)
-		assert.NotContains(t, out, "from-folder")
-		assert.NotContains(t, out, "Usage:")
-	}
-	_, err := run("version")
-	assert.NoError(t, err)
 
-	// The flag's value outlives a run of rootCmd.
-	project := rootCmd.PersistentFlags().Lookup("project")
-	require.NoError(t, project.Value.Set(""))
-	project.Changed = false
-
-	// The MCP server does not use the file, so it still runs.
-	assert.NoError(t, checkConfig(mcpCmd, nil))
-	assert.NoError(t, checkConfig(mcpServeCmd, nil))
-
-	// In the home directory the two are one file.
-	t.Chdir(home)
-	out, err := run("config", "show")
-	require.NoError(t, err)
-	assert.Contains(t, out, "project: from-home")
-	t.Chdir(dir)
-
-	// Neither file may choose the database, however the key is written.
-	planted := filepath.Join(dir, "planted.db")
-	for _, path := range []string{".whackamole.yaml", homeFile} {
-		write(homeFile, "")
-		write(".whackamole.yaml", "")
-		write(path, "DataBase: "+planted+"\n")
-
-		for _, args := range [][]string{{"project", "list"}, {"mcp"}, {"config", "show"}} {
-			out, err = run(args...)
-			require.ErrorContains(t, err, "sets database", args)
-			assert.ErrorContains(t, err, filepath.Base(path))
-			assert.NotContains(t, out, "planted.db")
-			assert.NotContains(t, out, "Usage:")
+	// Whatever is in it, or whatever it is.
+	for name, create := range map[string]func(){
+		"settings":  func() { write(configFileName, "project: planted\ndatabase: /planted.db\n") },
+		"empty":     func() { write(configFileName, "") },
+		"malformed": func() { write(configFileName, "{") },
+		"directory": func() { require.NoError(t, os.Mkdir(configFileName, 0700)) },
+		"dangling":  func() { require.NoError(t, os.Symlink("missing", configFileName)) },
+	} {
+		create()
+		for _, args := range [][]string{{"config", "show"}, {"project", "list"}, {"mcp"}, {"mcp", "serve"}} {
+			out, err := run(args...)
+			require.ErrorContains(t, err, "is no longer read", name, args)
+			assert.NotContains(t, out, "planted", name)
+			assert.NotContains(t, out, "Usage:", name)
 		}
-		assert.NoFileExists(t, planted)
-
-		_, err = run("version")
-		assert.NoError(t, err)
+		_, err := run("version")
+		assert.NoError(t, err, name)
+		require.NoError(t, os.Remove(configFileName))
 	}
 
-	// Both files are named at once.
-	write(homeFile, "database: a.db\n")
-	write(".whackamole.yaml", "database: b.db\n")
-	_, err = run("project", "list")
-	require.ErrorContains(t, err, homeFile+" and ")
+	// --config does not excuse the folder's file, unless it names it.
+	write(configFileName, "project: named\n")
+	write("other.yaml", "")
+	_, err := run("config", "show", "--config", "other.yaml")
+	require.ErrorContains(t, err, "is no longer read")
+	out, err := run("config", "show", "--config", configFileName)
+	require.NoError(t, err)
+	assert.Contains(t, out, "project: named")
+	require.NoError(t, os.Remove(configFileName))
 
-	// Nor may a --config file.
-	write(homeFile, "")
-	write(".whackamole.yaml", "")
-	write("other.yaml", "database: "+planted+"\n")
-	// The flag's value outlives a run of rootCmd.
-	t.Cleanup(func() { cfgFile = "" })
-	_, err = run("project", "list", "--config", "other.yaml")
-	require.ErrorContains(t, err, "other.yaml sets database")
-	assert.NoFileExists(t, planted)
-	cfgFile = ""
+	// The home file, under its own name or a link, is not a folder's file.
+	require.NoError(t, os.Symlink(homeFile, configFileName))
+	for _, cwd := range []string{dir, home} {
+		t.Chdir(cwd)
+		out, err := run("config", "show")
+		require.NoError(t, err, cwd)
+		assert.Contains(t, out, "project: from-home")
+	}
+}
+
+func TestConfigRelativeHome(t *testing.T) {
+	_, _, run, write := configTest(t)
+	// The folder's file would pass for the home one.
+	t.Setenv("HOME", ".")
+	t.Setenv("USERPROFILE", ".")
+	write(configFileName, "database: /planted.db\n")
+
+	_, err := run("config", "show")
+	require.ErrorContains(t, err, "is no longer read")
+
+	// Nor can ~/ be resolved.
+	require.NoError(t, os.Remove(configFileName))
+	write("other.yaml", "database: ~/other.db\n")
+	_, err = run("config", "show", "--config", "other.yaml")
+	require.ErrorContains(t, err, "home directory is unknown")
+}
+
+func TestConfigDatabase(t *testing.T) {
+	home, dir, run, write := configTest(t)
+	homeFile := filepath.Join(home, configFileName)
+	shows := func(path, source string, args ...string) {
+		t.Helper()
+		out, err := run(append([]string{"config", "show"}, args...)...)
+		require.NoError(t, err)
+		assert.Contains(t, out, "database: "+path+"\ndatabase source: "+source+"\n")
+	}
+
+	shows(defaultDBPath, "default")
+	require.NoError(t, os.Remove(defaultDBPath))
+
+	// The key's case does not matter.
+	fromHome := filepath.Join(dir, "home.db")
+	write(homeFile, "DataBase: "+fromHome+"\n")
+	shows(fromHome, "~/.whackamole.yaml")
+	_, err := run("project", "add", "P", "--key", "p1")
+	require.NoError(t, err)
+	assert.FileExists(t, fromHome)
+
+	write(homeFile, "database: ~/tilde.db\n")
+	shows(filepath.Join(home, "tilde.db"), "~/.whackamole.yaml")
+
+	// --config replaces the home file.
+	fromConfig := filepath.Join(dir, "config.db")
+	write("other.yaml", "database: "+fromConfig+"\n")
+	shows(fromConfig, "other.yaml", "--config", "other.yaml")
+
+	// A value that cannot be used is never replaced by the default.
+	for _, value := range []string{"rel.db", `""`, "", "3", "[/a.db]", "{}", "{a: b}", "~other/a.db"} {
+		write(homeFile, "database: "+value+"\n")
+		out, err := run("project", "list")
+		require.ErrorContains(t, err, "must be an absolute path", value)
+		assert.NotContains(t, err.Error(), "interface", value)
+		assert.NotContains(t, err.Error(), "nil", value)
+		assert.ErrorContains(t, err, homeFile, value)
+		assert.NotContains(t, out, "Usage:", value)
+	}
+	assert.NoFileExists(t, defaultDBPath)
+
+	// --database wins, even over an unusable value.
+	flagged := filepath.Join(dir, "flag.db")
+	useDatabase(t, flagged)
+	shows(flagged, "--database")
+}
+
+func TestConfigUnreadableFile(t *testing.T) {
+	home, _, run, write := configTest(t)
+	homeFile := filepath.Join(home, configFileName)
+	fails := func(msg string, args ...string) {
+		t.Helper()
+		for _, command := range [][]string{{"project", "list"}, {"mcp", "serve"}} {
+			_, err := run(append(command, args...)...)
+			require.ErrorContains(t, err, msg, command)
+		}
+		assert.NoFileExists(t, defaultDBPath)
+	}
+
+	fails("cannot read config file missing.yaml", "--config", "missing.yaml")
+
+	write(homeFile, "database: [\n")
+	fails("Fix or remove it")
+
+	require.NoError(t, os.Remove(homeFile))
+	require.NoError(t, os.Symlink("missing", homeFile))
+	fails("cannot read config file " + homeFile)
 }
