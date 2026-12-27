@@ -72,4 +72,18 @@ func TestPlanTools(t *testing.T) {
 	text, isError = call(updateTaskHandler(tasks), map[string]any{"taskId": taskID, "status": "review"})
 	require.False(t, isError, text)
 	assert.Contains(t, text, "Steps not done: 2.")
+	// A review only planned is not one that is pending.
+	assert.NotContains(t, text, "Reviews not reported done")
+
+	// A review asked for and not reported is warned about, until it is.
+	require.NoError(t, store.RecordOpened(task.ID, coder.id, types.RoleReviewer, types.PurposeReview, ""))
+	text, _ = call(updateTaskHandler(tasks), map[string]any{"taskId": taskID, "status": "review"})
+	assert.Contains(t, text, "Reviews not reported done: reviewer.")
+
+	_, err = sessions.Register(task.ID, types.RoleReviewer, "reviewer-session", "")
+	require.NoError(t, err)
+	text, isError = call(reportDoneHandler(store, callerSession{id: "reviewer-session"}), map[string]any{"taskId": taskID})
+	require.False(t, isError, text)
+	text, _ = call(updateTaskHandler(tasks), map[string]any{"taskId": taskID, "status": "review"})
+	assert.NotContains(t, text, "Reviews not reported done")
 }

@@ -103,7 +103,7 @@ func reportDoneHandler(store *db.PlanStore, caller callerSession) server.ToolHan
 		if !changed {
 			return mcp.NewToolResultText("No review was waiting to be recorded. Send the coder your result as usual."), nil
 		}
-		return mcp.NewToolResultText("Recorded your review as done. Now send the coder your result."), nil
+		return mcp.NewToolResultText("Recorded your review as done. Send the coder your result, if you have not."), nil
 	}
 }
 
@@ -154,4 +154,20 @@ func openStepsWarning(t *types.Task) string {
 	}
 	return fmt.Sprintf(" Steps not done: %s. Mark done only what you finished (update_step); drop what is no longer "+
 		"planned with set_steps, which takes the steps still to do (none: []). Pass the reviewers again to keep them.", strings.Join(open, ", "))
+}
+
+// openReviewsWarning reminds the coder of the reviews not reported done when a
+// task goes to review. Calling report_done rests on the checker's rules alone.
+func openReviewsWarning(t *types.Task) string {
+	var open []types.Role
+	for _, a := range t.Agents {
+		if a.Review == types.ReviewAsked {
+			open = append(open, a.Role)
+		}
+	}
+	if len(open) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Reviews not reported done: %s. Ask a role that has sent you its result to call report_done. "+
+		"For one that has not, set the task back to inProgress and wait, and tell the user if it does not reply.", types.JoinRoles(open))
 }

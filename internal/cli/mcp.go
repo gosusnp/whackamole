@@ -380,7 +380,7 @@ func updateTaskHandler(taskStore *db.TaskStore) func(context.Context, mcp.CallTo
 
 		result := fmt.Sprintf("Task %d updated.", tID)
 		if _, ok := updates["status"]; ok && t.Status == types.TaskStatusReview {
-			result += openStepsWarning(t)
+			result += openStepsWarning(t) + openReviewsWarning(t)
 		}
 		return mcp.NewToolResultText(result), nil
 	}

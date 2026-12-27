@@ -19,7 +19,7 @@ Tell the user in one line whether you brought in `architect`, and why, so they c
 - Add the rest of the advice to the task's description under its own heading, such as `UX plan (coder and ux, not approved by the user)`, keeping what is there. Mark what the user did approve.
 
 **Steps**
-- Before building, after any advice, if it has two or more steps, call `set_steps`. List the work only, not advice or review, and do not repeat the steps in the description.
+- Before building, after any advice, call `set_steps`, even for a single step. List the work only, not advice or review, and do not repeat the steps in the description.
 - Mark each done with `update_step` as you finish it, not all at the end. Call `set_steps` again if the plan changes.
 
 **Bringing in the checkers**
