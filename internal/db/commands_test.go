@@ -53,7 +53,10 @@ func (s *CommandStoreTestSuite) TestAddListRemove() {
 	s.Require().NoError(err)
 	s.Equal(types.CommandLine("make ci"), added.Command)
 	s.Equal([]types.Role{types.RoleReviewer, types.RoleUX}, added.Roles)
-	_, err = s.store.Add(s.command("go test ./...", types.Roles...))
+	// No command is for a doctor, who runs none.
+	_, err = s.store.Add(s.command("make doc", types.RoleDoctor))
+	s.ErrorIs(err, ErrInvalid)
+	_, err = s.store.Add(s.command("go test ./...", types.CrewRoles...))
 	s.Require().NoError(err)
 
 	commands, err := s.store.List(s.project.ID)

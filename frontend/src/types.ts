@@ -71,6 +71,20 @@ export interface TaskEvent {
   operation: string;
 }
 
+export interface Sandbox {
+  enabled: boolean;
+  repoSettings: boolean;
+  writeDirs: string[];
+  hosts: string[];
+  env: { name: string; value: string }[];
+  /** Entries that weaken the sandbox. */
+  warnings: string[];
+  /** Stored entries that are not used. */
+  invalid: { kind: 'write' | 'host' | 'env'; name: string; reason: string }[];
+  /** Why checkers cannot be sandboxed on this machine. */
+  unavailable?: string;
+}
+
 export interface History {
   id: number;
   createdAt: string;
@@ -99,7 +113,7 @@ export interface Finding {
 /** The session holding a role on a task. */
 export interface Session {
   taskId: number;
-  role: Role;
+  role: Role | 'doctor';
   sessionId: string;
   sessionName: string;
   cwd?: string;

@@ -10,6 +10,7 @@ import { Input } from './ui/Input';
 import { ToggleGroup } from './ui/ToggleGroup';
 import { AllowedDirectories } from './AllowedDirectories';
 import { CheckerModeSetting } from './CheckerModeSetting';
+import { SandboxSettings } from './SandboxSettings';
 import { AgentCommandEntry, storedRoles, ROLE_ITEMS } from './AgentCommandEntry';
 import { Text } from './ui/Text';
 import { Heading } from './ui/Heading';
@@ -162,6 +163,7 @@ export function CrewSettingsDialog({ projectId, projectName }: CrewSettingsDialo
       <Columns vertical gap={4}>
         <AllowedDirectories projectId={projectId} open={open} />
         <CheckerModeSetting projectId={projectId} open={open} />
+        <SandboxSettings projectId={projectId} open={open} />
         <Heading level={3} noMargin className="heading-section">
           Commands
         </Heading>

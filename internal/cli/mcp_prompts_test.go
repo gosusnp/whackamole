@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,16 +19,16 @@ import (
 
 func TestCrewPrompt(t *testing.T) {
 	for _, role := range types.Roles {
-		rules, err := crewPrompt(role)
+		rules, err := crewPrompt(role, false)
 		require.NoError(t, err)
 		assert.Contains(t, rules, "## Crew rules")
 		assert.Contains(t, rules, "## Your role: "+string(role))
 		assert.Equal(t, 1, strings.Count(rules, "## Your role: "))
-		assert.Equal(t, role != types.RoleCoder, strings.Contains(rules, "## Checkers"))
+		assert.Equal(t, slices.Contains(types.CheckerRoles, role), strings.Contains(rules, "## Checkers"))
 	}
 
 	for _, role := range []types.Role{"refactoring", "base", "checker", "brief", "instructions", "project"} {
-		_, err := crewPrompt(role)
+		_, err := crewPrompt(role, false)
 		assert.Error(t, err, role)
 	}
 }

@@ -91,6 +91,7 @@
   .heading-level-1 { @apply text-3xl font-bold text-text-base tracking-tight; }
   .heading-level-2 { @apply text-xl font-semibold text-text-base; }
   .heading-level-3 { @apply text-lg font-bold text-text-base; }
+  .heading-level-4 { @apply text-sm font-bold text-text-base; }
   /* A heading inside a dialog, smaller than its title */
   .heading-section { @apply text-sm uppercase tracking-wider; }
   .heading-no-margin { @apply mb-0; }

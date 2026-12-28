@@ -86,16 +86,16 @@ func TestProjectCommandCommands(t *testing.T) {
 func TestCommandsPrompt(t *testing.T) {
 	commands := []types.ProjectCommand{{Command: "make ci", Description: "All checks"}}
 
-	checker, err := commandsPrompt(types.RoleReviewer, commands)
+	checker, err := commandsPrompt(types.RoleReviewer, commands, false)
 	require.NoError(t, err)
 	assert.Contains(t, checker, "- `make ci`: All checks\n")
 	assert.Contains(t, checker, "without a prompt")
 
-	coder, err := commandsPrompt(types.RoleCoder, commands)
+	coder, err := commandsPrompt(types.RoleCoder, commands, false)
 	require.NoError(t, err)
 	assert.Contains(t, coder, "gives you no permission")
 
-	settings, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, commands)
+	settings, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, commands, types.Sandbox{})
 	require.NoError(t, err)
 	assert.Contains(t, settings, `"Bash(make ci)"`)
 }

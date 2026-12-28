@@ -52,6 +52,9 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	if err := checkNoOtherRole(tx, taskID, role, sessionID); err != nil {
 		return nil, err
 	}
+	if err := checkOneLead(tx, taskID, role, sessionID); err != nil {
+		return nil, err
+	}
 
 	var holder types.SessionID
 	err = tx.QueryRow("SELECT session_id FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&holder)
@@ -112,24 +115,37 @@ func sessionName(q rowQuerier, taskID types.TaskID, role types.Role) (string, er
 	if err != nil {
 		return "", fmt.Errorf("failed to get project key: %w", err)
 	}
-	return fmt.Sprintf("%s-%d-%s", projectKey, taskID, role), nil
+	name := fmt.Sprintf("%s-%d-%s", projectKey, taskID, role)
+	if slices.Contains(types.LeadRoles, role) {
+		return name, nil
+	}
+	// A doctor's checkers are named apart: one still running once the doctor is
+	// released must not be taken for a checker of the work.
+	var diagnosing bool
+	if err := q.QueryRow("SELECT COUNT(*) > 0 FROM sessions WHERE task_id = ? AND role = ?",
+		taskID, types.RoleDoctor).Scan(&diagnosing); err != nil {
+		return "", fmt.Errorf("failed to check for a doctor: %w", err)
+	}
+	if diagnosing {
+		name += "-diagnostic"
+	}
+	return name, nil
 }
 
 // CheckCanOpenCrew returns the roles the caller may start for a task, without
-// duplicates. Only the task's coder may start others, and never another coder.
-// A session holding any other role, on any task, cannot start agents.
-func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.SessionID, roles []string) ([]types.Role, error) {
+// duplicates. Only the task's coder or doctor may start others, and never either of
+// those. A session holding a checker role, on any task, cannot start agents.
+func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.SessionID, roles []string) (parsed []types.Role, lead types.Role, err error) {
 	if len(roles) == 0 {
-		return nil, fmt.Errorf("roles cannot be empty")
+		return nil, "", fmt.Errorf("roles cannot be empty")
 	}
-	var parsed []types.Role
 	for _, r := range roles {
 		role, err := types.ParseRole(r)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		if role == types.RoleCoder {
-			return nil, fmt.Errorf("the coder cannot be started, woken or replaced by open_crew")
+		if slices.Contains(types.LeadRoles, role) {
+			return nil, "", fmt.Errorf("the %s cannot be started, woken or replaced by open_crew", role)
 		}
 		if !slices.Contains(parsed, role) {
 			parsed = append(parsed, role)
@@ -137,25 +153,34 @@ func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.Sessio
 	}
 
 	if err := checkTaskExists(s.db, taskID); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if err := checkRegistered(s.db, taskID, types.RoleCoder, caller); err != nil {
-		return nil, err
+	lead = types.RoleCoder
+	var isDoctor bool
+	if err := s.db.QueryRow("SELECT COUNT(*) > 0 FROM sessions WHERE task_id = ? AND role = ? AND session_id = ?",
+		taskID, types.RoleDoctor, caller).Scan(&isDoctor); err != nil {
+		return nil, "", fmt.Errorf("failed to check session: %w", err)
+	}
+	if isDoctor {
+		lead = types.RoleDoctor
+	}
+	if err := checkRegistered(s.db, taskID, lead, caller); err != nil {
+		return nil, "", err
 	}
 
 	var held types.Role
 	var heldTask types.TaskID
-	err := s.db.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role != ? ORDER BY task_id, role",
-		caller, types.RoleCoder).Scan(&held, &heldTask)
+	err = s.db.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role NOT IN (?, ?) ORDER BY task_id, role",
+		caller, types.RoleCoder, types.RoleDoctor).Scan(&held, &heldTask)
 	if err == nil {
-		return nil, fmt.Errorf("crew sessions cannot start more agents, and this session is the %s of task %d. "+
+		return nil, "", fmt.Errorf("crew sessions cannot start more agents, and this session is the %s of task %d. "+
 			"Do not release it yourself: ask the user, who can run `whack agent release %d %s`", held, heldTask, heldTask, held)
 	}
 	if err != sql.ErrNoRows {
-		return nil, fmt.Errorf("failed to check session: %w", err)
+		return nil, "", fmt.Errorf("failed to check session: %w", err)
 	}
 
-	return parsed, nil
+	return parsed, lead, nil
 }
 
 // Replace moves a checker role from the session from to the session to. It is
@@ -285,14 +310,58 @@ func checkNoOtherRole(q rowQuerier, taskID types.TaskID, role types.Role, sessio
 	return nil
 }
 
+// checkOneLead keeps the coder and the doctor apart: the coder is not told how
+// to loosen the sandbox, and the doctor does not change code. A doctor also
+// takes no task with a crew, whose checkers were briefed to review.
+func checkOneLead(q rowQuerier, taskID types.TaskID, role types.Role, sessionID types.SessionID) error {
+	if !slices.Contains(types.LeadRoles, role) {
+		return nil
+	}
+	other := types.RoleDoctor
+	if role == types.RoleDoctor {
+		other = types.RoleCoder
+	}
+
+	// This session is the other lead: only another session helps.
+	var heldTask types.TaskID
+	err := q.QueryRow("SELECT task_id FROM sessions WHERE session_id = ? AND role = ? ORDER BY task_id",
+		sessionID, other).Scan(&heldTask)
+	if err == nil {
+		return fmt.Errorf("this session is the %s of task %d, and cannot also be a %s. Tell the user, who can use a new session",
+			other, heldTask, role)
+	}
+	if err != sql.ErrNoRows {
+		return fmt.Errorf("failed to check session: %w", err)
+	}
+
+	// The task is taken: only another task helps. A doctor's own checkers do
+	// not count against it.
+	var held types.Role
+	query := "SELECT role FROM sessions WHERE task_id = ? AND role = ?"
+	args := []any{taskID, other}
+	if role == types.RoleDoctor {
+		query = `SELECT role FROM sessions WHERE task_id = ? AND role != ? AND NOT EXISTS
+			(SELECT 1 FROM sessions d WHERE d.task_id = ? AND d.role = ?) ORDER BY role`
+		args = []any{taskID, types.RoleDoctor, taskID, types.RoleDoctor}
+	}
+	err = q.QueryRow(query, args...).Scan(&held)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to check session: %w", err)
+	}
+	return fmt.Errorf("task %d has a %s, and a %s needs a task apart. Tell the user, who can make a new one", taskID, held, role)
+}
+
 // checkNotCheckerElsewhere rejects a session that holds a checker role on
 // another task, as checkers are pre-approved to register. A coder may work on
 // several tasks.
 func checkNotCheckerElsewhere(q rowQuerier, taskID types.TaskID, sessionID types.SessionID) error {
 	var held types.Role
 	var heldTask types.TaskID
-	err := q.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role != ? AND task_id != ? ORDER BY task_id",
-		sessionID, types.RoleCoder, taskID).Scan(&held, &heldTask)
+	err := q.QueryRow("SELECT role, task_id FROM sessions WHERE session_id = ? AND role NOT IN (?, ?) AND task_id != ? ORDER BY task_id",
+		sessionID, types.RoleCoder, types.RoleDoctor, taskID).Scan(&held, &heldTask)
 	if err == nil {
 		return fmt.Errorf("this session is the %s of task %d, and a checker cannot take a role on another task. "+
 			"Do not release it yourself: tell the user, who can use a new session for task %d, "+
@@ -315,7 +384,18 @@ func (s *SessionStore) Release(taskID types.TaskID, role types.Role) error {
 		return err
 	}
 
-	n, err := s.remove(taskID, "task_id = ? AND role = ?", taskID, role)
+	where, args := "task_id = ? AND role = ?", []any{taskID, role}
+	if role == types.RoleDoctor {
+		// With its checkers: they were briefed to diagnose, not to review.
+		var held bool
+		if err := s.db.QueryRow("SELECT COUNT(*) > 0 FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&held); err != nil {
+			return fmt.Errorf("failed to check the role: %w", err)
+		}
+		if held {
+			where, args = "task_id = ?", []any{taskID}
+		}
+	}
+	n, err := s.remove(taskID, where, args...)
 	if err != nil {
 		return err
 	}

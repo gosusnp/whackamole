@@ -36,22 +36,31 @@ func readPrompt(name string) string {
 
 // briefData fills the first prompt of a session that whack starts.
 type briefData struct {
-	Role      types.Role
-	TaskID    types.TaskID
-	CoderName string
+	Role     types.Role
+	TaskID   types.TaskID
+	Lead     types.Role
+	LeadName string
 }
 
-// crewPrompt returns the rules for a session holding role.
-func crewPrompt(role types.Role) (string, error) {
+// crewPrompt returns the rules for a session holding role. diagnosing is set for
+// a checker on a doctor's task, which checks the sandbox rather than review.
+func crewPrompt(role types.Role, diagnosing bool) (string, error) {
 	// Other prompts sit beside the roles' and must not load as one.
 	if !slices.Contains(types.Roles, role) {
 		return "", fmt.Errorf("no prompt for role %q", role)
 	}
 	names := []string{"base"}
-	if slices.Contains(types.CheckerRoles, role) {
-		names = append(names, "checker") // shared by the roles that review
+	switch {
+	case role == types.RoleDoctor:
+		names = append(names, "doctor")
+	case role == types.RoleCoder:
+		names = append(names, "changes", "coder")
+	case diagnosing:
+		names = append(names, "diagnostic")
+	default:
+		// checker is shared by the roles that review.
+		names = append(names, "changes", "checker", string(role))
 	}
-	names = append(names, string(role))
 
 	parts := make([]string, len(names))
 	for i, name := range names {
@@ -62,11 +71,11 @@ func crewPrompt(role types.Role) (string, error) {
 
 // commandsPrompt returns the section of a role's rules that lists the project's
 // commands.
-func commandsPrompt(role types.Role, commands []types.ProjectCommand) (string, error) {
+func commandsPrompt(role types.Role, commands []types.ProjectCommand, sandboxed bool) (string, error) {
 	data := struct {
-		Checker  bool
-		Commands []types.ProjectCommand
-	}{slices.Contains(types.CheckerRoles, role), commands}
+		Checker, Doctor, Sandboxed bool
+		Commands                   []types.ProjectCommand
+	}{slices.Contains(types.CheckerRoles, role), role == types.RoleDoctor, sandboxed, commands}
 
 	var b strings.Builder
 	if err := commandsTemplate.Execute(&b, data); err != nil {

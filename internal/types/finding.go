@@ -63,6 +63,7 @@ type Role string
 
 const (
 	RoleCoder     Role = "coder"
+	RoleDoctor    Role = "doctor" // finds what the checkers' sandbox needs
 	RoleReviewer  Role = "reviewer"
 	RoleUX        Role = "ux"        // user experience: advises and checks
 	RoleSecurity  Role = "security"  // advises and checks
@@ -74,8 +75,14 @@ var (
 	// CheckerRoles review the coder's work: they may add findings, and the coder
 	// may start them. A new role is not one unless it is listed here.
 	CheckerRoles = []Role{RoleReviewer, RoleUX, RoleSecurity, RoleArchitect, RolePrompt}
+	// LeadRoles work with the user and may start checkers. A task has one of them
+	// only, and no session holds both.
+	LeadRoles = []Role{RoleCoder, RoleDoctor}
 	// Roles is every role.
-	Roles = append([]Role{RoleCoder}, CheckerRoles...)
+	Roles = slices.Concat(LeadRoles, CheckerRoles)
+	// CrewRoles are those that work on a change: project commands and findings
+	// are theirs. A doctor has neither.
+	CrewRoles = append([]Role{RoleCoder}, CheckerRoles...)
 )
 
 // JoinRoles lists roles for a message.

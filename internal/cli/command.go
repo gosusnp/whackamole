@@ -152,6 +152,6 @@ func init() {
 
 	projectCommandAddCmd.Flags().String("desc", "", "What the command does, so that agents know when to use it (required)")
 	projectCommandAddCmd.Flags().StringSlice("role", nil,
-		"A role it applies to: "+types.JoinRoles(types.Roles)+" (repeatable; default: all)")
+		"A role it applies to: "+types.JoinRoles(types.CrewRoles)+" (repeatable; default: all)")
 	_ = projectCommandAddCmd.MarkFlagRequired("desc")
 }

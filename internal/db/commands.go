@@ -73,15 +73,18 @@ func cleanCommand(c types.ProjectCommand) (types.ProjectCommand, error) {
 		if err != nil {
 			return c, invalidCommand("%s", err)
 		}
+		if !slices.Contains(types.CrewRoles, role) {
+			return c, invalidCommand("no command is for the %s", role)
+		}
 		named = append(named, role)
 	}
 	c.Roles = []types.Role{}
-	for _, role := range types.Roles {
+	for _, role := range types.CrewRoles {
 		if slices.Contains(named, role) {
 			c.Roles = append(c.Roles, role)
 		}
 	}
-	if len(c.Roles) == len(types.Roles) {
+	if len(c.Roles) == len(types.CrewRoles) {
 		c.Roles = []types.Role{}
 	}
 	return c, nil

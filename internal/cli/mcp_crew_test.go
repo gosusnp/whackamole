@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,6 +41,11 @@ if [ "$1" = rm ]; then
 	[ ! -f "$FAKE_DIR/fail-rm" ]
 	exit
 fi
+if [ "$1" = stop ]; then
+	echo "$2" >> "$FAKE_DIR/stopped"
+	cp "$FAKE_DIR/after-stop.json" "$FAKE_DIR/agents.json"
+	exit
+fi
 printf '%s\n' "$@" >> "$FAKE_DIR/calls"
 echo "${CLAUDE_CODE_MESSAGING_TOKEN:-unset}" > "$FAKE_DIR/token"
 pwd > "$FAKE_DIR/pwd"
@@ -70,6 +76,7 @@ func testGrantor(database *sql.DB) grantor {
 		projects:    db.NewProjectStore(database, db.NewHistoryStore(database)),
 		commands:    db.NewCommandStore(database),
 		directories: db.NewDirectoryStore(database),
+		sandboxes:   db.NewSandboxStore(database),
 	}
 }
 
@@ -95,6 +102,9 @@ func TestOpenCrew(t *testing.T) {
 
 		history := db.NewHistoryStore(database)
 		p, err := db.NewProjectStore(database, history).Create("Test Project", "p1")
+		require.NoError(t, err)
+		// Off for the tests of how sessions are started and woken.
+		_, err = db.NewProjectStore(database, history).SetCheckerSandbox(p.ID, false)
 		require.NoError(t, err)
 		_, err = db.NewTaskStore(database, history).Create(p.ID, "Task", "Desc", "", "")
 		require.NoError(t, err)
@@ -152,7 +162,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Equal(t, []types.TaskAgent{{Role: types.RoleReviewer, Review: types.ReviewAsked}}, f.agents())
 
 		calls := read(f, "calls")
-		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil)
+		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil, types.Sandbox{})
 		require.NoError(t, err)
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
@@ -169,6 +179,119 @@ func TestOpenCrew(t *testing.T) {
 		require.False(t, isError, text)
 		assert.Contains(t, text, "already running")
 		assert.Equal(t, calls, read(f, "calls"))
+	})
+
+	sandbox := func(t *testing.T, f fixture) {
+		_, err := db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerSandbox(1, true)
+		require.NoError(t, err)
+	}
+
+	t.Run("starts a sandboxed checker without the repository's settings", func(t *testing.T) {
+		f := setup(t)
+		sandbox(t, f)
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer)
+
+		text, isError := f.open("coder-session", "reviewer")
+		require.False(t, isError, text)
+		calls := read(f, "calls")
+		assert.Contains(t, calls, "--setting-sources\nuser\n--add-dir\n")
+		assert.Contains(t, calls, `"failIfUnavailable":true`)
+	})
+
+	t.Run("starts nothing where the sandbox cannot run", func(t *testing.T) {
+		f := setup(t)
+		sandbox(t, f)
+		list(t, f, "agents.json", coderSession)
+		old := checkSandbox
+		checkSandbox = func() error { return errors.New("bwrap not installed") }
+		t.Cleanup(func() { checkSandbox = old })
+
+		text, isError := f.open("coder-session", "reviewer")
+		assert.True(t, isError, text)
+		assert.Contains(t, text, "bwrap not installed")
+		assert.Contains(t, text, "whack project sandbox off")
+		assert.Empty(t, read(f, "calls"))
+	})
+
+	// doctorSetup gives task 2 a doctor with a running checker.
+	doctorSetup := func(t *testing.T) fixture {
+		f := setup(t)
+		history := db.NewHistoryStore(f.database)
+		_, err := db.NewTaskStore(f.database, history).Create(1, "Set up the sandbox", "", "", "")
+		require.NoError(t, err)
+		_, err = f.sessions.Register(2, types.RoleDoctor, "doctor-session", f.dir)
+		require.NoError(t, err)
+		_, err = f.sessions.Register(2, types.RoleReviewer, "reviewer-session", f.dir)
+		require.NoError(t, err)
+		return f
+	}
+	openAsDoctor := func(t *testing.T, f fixture) (string, bool) {
+		handler := openCrewHandler(f.sessions, testGrantor(f.database),
+			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "doctor-session", cwd: f.dir})
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
+		result, err := handler(t.Context(), req)
+		require.NoError(t, err)
+		return result.Content[0].(mcp.TextContent).Text, result.IsError
+	}
+
+	t.Run("restarts a doctor's running checker with the current settings", func(t *testing.T) {
+		f := doctorSetup(t)
+		sandbox(t, f)
+		running := claudeSession{ID: "job", SessionID: "reviewer-session", Name: "p1-2-reviewer-diagnostic", PID: 2}
+		halted := claudeSession{ID: "job", SessionID: "reviewer-session", Name: "p1-2-reviewer-diagnostic"}
+		woken := claudeSession{SessionID: "bbbbbbbb-copy", Name: "p1-2-reviewer-diagnostic", PID: 4}
+		list(t, f, "agents.json", running)
+		list(t, f, "after-stop.json", halted)
+		list(t, f, "after.json", halted, woken)
+
+		text, isError := openAsDoctor(t, f)
+		require.False(t, isError, text)
+		assert.Contains(t, text, `woken, message "p1-2-reviewer-diagnostic"`)
+		assert.Contains(t, text, "Sandbox of project p1: on")
+		assert.Equal(t, "job\n", read(f, "stopped"))
+		assert.Contains(t, read(f, "calls"), `"failIfUnavailable":true`)
+		// The plan is the coder's.
+		assert.NotContains(t, text, "not shown in the task's plan")
+	})
+
+	t.Run("starts a new checker once the doctor is released", func(t *testing.T) {
+		f := doctorSetup(t)
+		sandbox(t, f)
+		// The name whack gave the checker while the doctor held the task.
+		diagnostic, err := f.sessions.Name(2, types.RoleReviewer)
+		require.NoError(t, err)
+		left := claudeSession{SessionID: "reviewer-session", Name: diagnostic, PID: 2}
+		fresh := claudeSession{SessionID: "bbbbbbbb-new", Name: "p1-2-reviewer", PID: 4}
+		list(t, f, "agents.json", left)
+		list(t, f, "after.json", left, fresh)
+		require.NoError(t, f.sessions.Release(2, types.RoleDoctor))
+		_, err = f.sessions.Register(2, types.RoleCoder, "new-coder", f.dir)
+		require.NoError(t, err)
+
+		handler := openCrewHandler(f.sessions, testGrantor(f.database),
+			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "new-coder", cwd: f.dir})
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
+		result, err := handler(t.Context(), req)
+		require.NoError(t, err)
+		text := result.Content[0].(mcp.TextContent).Text
+		require.False(t, result.IsError, text)
+
+		// The diagnostic checker is still running, and is not the one given.
+		assert.Contains(t, text, `started in the background, message "p1-2-reviewer"`)
+		assert.Contains(t, read(f, "calls"), "-n\np1-2-reviewer\n")
+	})
+
+	t.Run("starts nothing for a doctor without the sandbox", func(t *testing.T) {
+		f := doctorSetup(t)
+		list(t, f, "agents.json")
+
+		text, isError := openAsDoctor(t, f)
+		assert.True(t, isError, text)
+		assert.Contains(t, text, "Sandbox of project p1: off")
+		assert.Empty(t, read(f, "calls"))
 	})
 
 	t.Run("records in the plan why a role was brought in", func(t *testing.T) {
@@ -250,7 +373,7 @@ func TestOpenCrew(t *testing.T) {
 		// The crew still starts, and the user is told once how to allow it.
 		text, isError := f.open("coder-session", "reviewer", "ux")
 		require.False(t, isError, text)
-		assert.Equal(t, 1, strings.Count(text, "Not applied: the project's commands and auto mode"), text)
+		assert.Equal(t, 1, strings.Count(text, "Not applied: the project's commands, auto mode and sandbox settings"), text)
 		assert.Contains(t, text, "`whack project dir add 'p1' '"+f.dir+"'`")
 		assert.NotContains(t, text, "asked to run in auto mode")
 		calls := read(f, "calls")
@@ -264,7 +387,7 @@ func TestOpenCrew(t *testing.T) {
 		result, err := registerSessionHandler(f.sessions, testGrantor(f.database), callerSession{id: "coder-session", cwd: f.dir})(t.Context(), req)
 		require.NoError(t, err)
 		registered := result.Content[0].(mcp.TextContent).Text
-		assert.Contains(t, registered, "Not applied: the project's commands and auto mode, as")
+		assert.Contains(t, registered, "Not applied: the project's commands, auto mode and sandbox settings, as")
 		assert.NotContains(t, registered, "All checks")
 	})
 
@@ -307,6 +430,8 @@ func TestOpenCrew(t *testing.T) {
 
 	t.Run("says nothing of directories if nothing is kept back", func(t *testing.T) {
 		f := setup(t)
+		// A project with the sandbox off would have that kept back.
+		sandbox(t, f)
 		_, err := db.NewDirectoryStore(f.database).Remove(1, f.dir)
 		require.NoError(t, err)
 		list(t, f, "agents.json", coderSession)
@@ -375,7 +500,9 @@ func TestOpenCrew(t *testing.T) {
 	// held registers reviewer-session as the reviewer, working in the returned folder.
 	held := func(t *testing.T, f fixture) string {
 		own := t.TempDir()
-		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", own)
+		_, err := db.NewDirectoryStore(f.database).Add(1, own)
+		require.NoError(t, err)
+		_, err = f.sessions.Register(1, types.RoleReviewer, "reviewer-session", own)
 		require.NoError(t, err)
 		return own
 	}
@@ -395,7 +522,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Equal(t, `reviewer: woken, message "p1-1-reviewer"`, text)
-		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil)
+		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil, types.Sandbox{})
 		require.NoError(t, err)
 		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--permission-mode\ndefault\n--settings\n"+settings+"\n", read(f, "calls"))
 		resolved, err := filepath.EvalSymlinks(own)
@@ -603,7 +730,7 @@ func TestOpenCrew(t *testing.T) {
 
 func TestCheckerSettings(t *testing.T) {
 	rules := func(t *testing.T, cwd string) (allow, deny []string) {
-		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil)
+		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil, types.Sandbox{})
 		require.NoError(t, err)
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }
@@ -623,7 +750,7 @@ func TestCheckerSettings(t *testing.T) {
 
 	t.Run("pre-approves web search for security only", func(t *testing.T) {
 		for _, role := range types.CheckerRoles {
-			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil)
+			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil, types.Sandbox{})
 			require.NoError(t, err)
 			assert.Equal(t, role == types.RoleSecurity, strings.Contains(settings, `"WebSearch"`), role)
 			assert.NotContains(t, settings, "WebFetch")

@@ -133,6 +133,7 @@ var projectShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "Created At:\t%s\n", p.CreatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Updated At:\t%s\n", p.UpdatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p.CheckerAutoMode))
+		fmt.Fprintf(w, "Checker Sandbox:\t%s\n", onOff(p.CheckerSandbox))
 		paths, err := db.NewDirectoryStore(database).List(p.ID)
 		if err != nil {
 			return err

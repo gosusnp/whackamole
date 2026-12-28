@@ -84,7 +84,7 @@ The UI has no authentication, so it is only reachable from this machine, at `loc
 
 In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions. In the web UI, a task's **Plan** tab shows the coding agent's steps, who it consulted and who is to review. Its **Sessions** tab lists who holds each role, with their session IDs.
 
-A project's [commands](#-project-commands) and `auto` mode apply only in the directories you allow for it, and the directories inside them:
+A project's [commands](#-project-commands), `auto` mode and [sandbox settings](#-checker-sandbox) apply only in the directories you allow for it, and the directories inside them:
 
 ```bash
 whack project dir add myapp             # the current directory
@@ -92,7 +92,7 @@ whack project dir list myapp
 whack project dir rm myapp ~/work/myapp
 ```
 
-The web UI does the same under **Crew settings**. Elsewhere, checkers start without either, and the agent tells you how to allow the directory. A git worktree outside an allowed directory needs adding too.
+The web UI does the same under **Crew settings**. Elsewhere, checkers start without commands or `auto` mode, sandboxed with nothing added, and the agent tells you how to allow the directory. A git worktree outside an allowed directory needs adding too.
 
 Checkers ask you before doing anything not already allowed, and wait until you answer. To have them wait much less, set a project's checkers to Claude Code's `auto` mode, with this command or under **Crew settings** in the web UI:
 
@@ -125,11 +125,41 @@ The web UI does the same under **Crew settings**, where you can also edit a comm
 
 - **They apply only in the project's [allowed directories](#-agent-crews).**
 - **Agents are told the commands** when they register on a task.
-- **Checkers run them without a permission prompt**, unsandboxed, with whatever code is in the checkout at the time. That code can do anything you can, including adding more commands. Add none that changes files, such as a formatter.
+- **Checkers run them without a permission prompt**, with whatever code is in the checkout at the time, such as a stranger's pull request or a test an agent just edited. The [sandbox](#-checker-sandbox) limits what that code can do; without it, it can do anything you can. Add no command that changes files, such as a formatter.
 - **The coder gets no new permission.**
 - **A command cannot start with `whack`**: agents are not to run it (see [Agent Configuration](#-agent-configuration)). `whack project command list` reports one already stored as not used.
 - **Commands run exactly as written**, so add each variant you need. Quotes, pipes, chaining and wildcards are not allowed: use a script or a make target.
 - **Changes apply to checkers started or woken afterwards.** Stop a running one (`claude agents` lists them) to take a command away from it.
+
+---
+
+## 📦 Checker Sandbox
+
+Checkers run shell commands in [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing), on by default. It limits where they write and which hosts they reach, but **it is not a security boundary**:
+
+- Most files stay readable.
+- It lets commands listen on and connect to this machine, as tests often need. That includes `whack ui`, which has no authentication, so hostile code could change these settings while it runs.
+- Code can still change files in the checkout, which you may later run outside the sandbox. Checkers' edit tools are blocked.
+
+It runs on macOS, and on Linux with `bubblewrap` and `socat` installed. Elsewhere, such as native Windows, checkers do not start until you turn it off.
+
+Your checks may need more, such as a build cache or a download host:
+
+```bash
+whack project sandbox show myapp
+whack project sandbox add myapp --write ~/.cache/checkers --env GOCACHE=$HOME/.cache/checkers --host proxy.golang.org
+whack project sandbox rm myapp --host proxy.golang.org
+whack project sandbox off myapp                   # or on
+whack project sandbox repo-settings myapp load    # or ignore
+```
+
+Values are taken as written: the example works because your shell expands `$HOME`, but the web UI does not. Your own Claude Code settings also apply to the sandbox, and can allow more.
+
+The web UI does the same under **Crew settings**. Sandboxed checkers ignore the repository's `.claude` settings but read its `CLAUDE.md`; loading the settings lets the repository get around the sandbox. Their `permissions.deny` and `ask` rules still apply, except `Edit` rules, which would stop builds writing. An `ask` rule does not stop sandboxed commands reading a file: use `deny` for that. The rest is dropped, hooks and `CLAUDE.local.md` included.
+
+To find what your checks need, tell an agent: "Make a task to set up the checker sandbox, and register as its doctor." It has a checker run your commands, and proposes what to add. You apply it. Keep that task for the sandbox, apart from the work.
+
+**Upgrading:** the sandbox is on for existing projects too, so checks that passed may now fail, and checkers no longer start on native Windows, or on Linux without `bubblewrap` and `socat`. Run the doctor, or `whack project sandbox off <key>`. Checkers also stop getting the repository's hooks: see above. Older versions can't open the database once this one has, so back it up first if you may go back.
 
 ---
 

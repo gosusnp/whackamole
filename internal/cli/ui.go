@@ -29,8 +29,8 @@ var uiCmd = &cobra.Command{
 The UI has no authentication. It listens on this machine only and answers to
 localhost, 127.0.0.1, ::1 and any name given with --allow-host. Whoever can reach
 an allowed name, for example through a reverse proxy, has full access, including
-adding commands that agents run without a permission prompt and turning on auto
-mode for checkers.`,
+adding commands that agents run without a permission prompt, turning on auto
+mode for checkers and turning off their sandbox.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetInt("port")
 		values, _ := cmd.Flags().GetStringArray("allow-host")
@@ -46,7 +46,7 @@ mode for checkers.`,
 		}
 		defer database.Close()
 
-		handler, err := newUIServer(database, port, allowedHosts)
+		handler, err := newUIServer(database, dbPath, port, allowedHosts)
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,7 @@ mode for checkers.`,
 	},
 }
 
-func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handler, error) {
+func newUIServer(database *sql.DB, dbPath string, port int, allowedHosts []string) (http.Handler, error) {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		return nil, err
@@ -82,6 +82,7 @@ func newUIServer(database *sql.DB, port int, allowedHosts []string) (http.Handle
 	registerFindingHandlers(mux, db.NewFindingStore(database, historyStore))
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
 	registerDirectoryHandlers(mux, projectStore, db.NewDirectoryStore(database))
+	registerSandboxHandlers(mux, projectStore, db.NewSandboxStore(database), dbPath)
 	registerSessionHandlers(mux, db.NewSessionStore(database, historyStore))
 
 	mux.Handle("/", http.FileServer(http.FS(sub)))

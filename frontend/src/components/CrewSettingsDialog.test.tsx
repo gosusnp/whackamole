@@ -47,6 +47,10 @@ vi.mock('./CheckerModeSetting', () => ({
   ),
 }));
 
+vi.mock('./SandboxSettings', () => ({
+  SandboxSettings: ({ projectId }: { projectId: number }) => <div>Sandbox of {projectId}</div>,
+}));
+
 const ok = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
 const existing = { command: 'make lint', description: 'Lint', roles: [] };
 
@@ -75,6 +79,7 @@ describe('CrewSettingsDialog', () => {
 
     expect(screen.getByText('Checker mode of 3')).toBeInTheDocument();
     expect(screen.getByText('Directories of 3')).toBeInTheDocument();
+    expect(screen.getByText('Sandbox of 3')).toBeInTheDocument();
   });
 
   it('lists the commands of the project', async () => {

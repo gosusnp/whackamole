@@ -34,7 +34,7 @@ func TestUIAPI(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 
-	handler, err := newUIServer(database, 8080, nil)
+	handler, err := newUIServer(database, "", 8080, nil)
 	require.NoError(t, err)
 
 	server := httptest.NewServer(handler)

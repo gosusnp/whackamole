@@ -42,7 +42,7 @@ func addFindingTools(s *server.MCPServer, store *db.FindingStore, caller callerS
 			"Applies completely or not at all."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The finding ID, such as B1")),
-		mcp.WithString("role", mcp.Required(), mcp.Description("Your role: one of "+types.JoinRoles(types.Roles))),
+		mcp.WithString("role", mcp.Required(), mcp.Description("Your role: one of "+types.JoinRoles(types.CrewRoles))),
 		mcp.WithString("state", mcp.Description("open, fixed, declined or closed")),
 		mcp.WithString("note", mcp.Description("Your reason or comment; replaces your previous note")),
 		mcp.WithString("userQuestion", mcp.Description("A question for the user (owner only)")),

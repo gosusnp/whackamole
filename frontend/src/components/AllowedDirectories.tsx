@@ -151,7 +151,7 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
       </Heading>
       <Text small muted>
         In these directories and the directories inside them, agents and the CLI use this project,
-        and its commands and auto mode apply.
+        and its commands, auto mode and sandbox settings apply.
       </Text>
       {loadError ? (
         <div role="alert">
@@ -166,7 +166,9 @@ export function AllowedDirectories({ projectId, open }: AllowedDirectoriesProps)
       ) : (
         <>
           {paths.length === 0 ? (
-            <Text small>No directories yet, so commands and auto mode don't apply.</Text>
+            <Text small>
+              No directories yet, so commands, auto mode and sandbox settings don't apply.
+            </Text>
           ) : (
             <ul className="entry-list">
               {paths.map((p) => (

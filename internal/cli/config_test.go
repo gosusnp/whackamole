@@ -100,6 +100,8 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("USERPROFILE", home)
 	// init() took the default from the real home.
 	defaultDBPath = filepath.Join(home, "whackamole.db")
+	// Not every machine the tests run on can sandbox.
+	checkSandbox = func() error { return nil }
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

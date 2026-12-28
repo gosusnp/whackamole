@@ -7,12 +7,12 @@ import type { ComponentChildren } from 'preact';
 
 interface HeadingProps {
   children: ComponentChildren;
-  level?: 1 | 2 | 3;
+  level?: 1 | 2 | 3 | 4;
   noMargin?: boolean;
   className?: string;
 }
 
-const tags = { 1: 'h1', 2: 'h2', 3: 'h3' } as const;
+const tags = { 1: 'h1', 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 
 export function Heading({
   children,

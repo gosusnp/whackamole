@@ -204,7 +204,7 @@ func (s *PlanStore) ReportDone(taskID types.TaskID, caller types.SessionID) (boo
 		if err != nil {
 			return fmt.Errorf("failed to get session: %w", err)
 		}
-		if role == types.RoleCoder {
+		if slices.Contains(types.LeadRoles, role) {
 			return fmt.Errorf("only an advisor or reviewer reports a review: to mark your own progress, use update_step")
 		}
 		res, err := tx.Exec("UPDATE task_agents SET review = ? WHERE task_id = ? AND role = ? AND review = ?",

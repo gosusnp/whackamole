@@ -12,8 +12,10 @@ import (
 	"github.com/gosusnp/whackamole/internal/types"
 )
 
-// projectColumns reads checker_auto_mode as on only if it is exactly 1.
-const projectColumns = "id, name, key, created_at, updated_at, checker_auto_mode IS 1"
+// projectColumns reads each flag as its safer value unless it is exactly the
+// other one: the sandbox is off only if 0, the rest on only if 1.
+const projectColumns = "id, name, key, created_at, updated_at, checker_auto_mode IS 1, " +
+	"checker_sandbox IS NOT 0, checker_repo_settings IS 1"
 
 type ProjectStore struct {
 	db      *sql.DB
@@ -69,7 +71,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 	var p types.Project
 	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE id = ?", id).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode)
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with ID: %d", id)
@@ -82,7 +84,7 @@ func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 func (s *ProjectStore) GetByKey(key types.ProjectKey) (*types.Project, error) {
 	var p types.Project
 	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE key = ?", key).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode)
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with key: %s", key)
@@ -102,7 +104,7 @@ func (s *ProjectStore) List() ([]types.Project, error) {
 	var projects []types.Project
 	for rows.Next() {
 		var p types.Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings); err != nil {
 			return nil, fmt.Errorf("failed to scan project: %w", err)
 		}
 		projects = append(projects, p)
@@ -151,19 +153,34 @@ func (s *ProjectStore) Update(id types.ProjectID, name string, key types.Project
 // SetCheckerAutoMode turns auto mode on or off for the project's checkers. It is
 // apart from Update so that editing a project cannot turn it on.
 func (s *ProjectStore) SetCheckerAutoMode(id types.ProjectID, on bool) (*types.Project, error) {
+	return s.setFlag(id, "UPDATE projects SET checker_auto_mode = ? WHERE id = ?", "checker mode", on)
+}
+
+// SetCheckerSandbox turns the sandbox of the project's checkers on or off.
+func (s *ProjectStore) SetCheckerSandbox(id types.ProjectID, on bool) (*types.Project, error) {
+	return s.setFlag(id, "UPDATE projects SET checker_sandbox = ? WHERE id = ?", "checker sandbox", on)
+}
+
+// SetCheckerRepoSettings sets whether sandboxed checkers load the repository's
+// Claude Code settings.
+func (s *ProjectStore) SetCheckerRepoSettings(id types.ProjectID, on bool) (*types.Project, error) {
+	return s.setFlag(id, "UPDATE projects SET checker_repo_settings = ? WHERE id = ?", "repository settings flag", on)
+}
+
+func (s *ProjectStore) setFlag(id types.ProjectID, query, what string, on bool) (*types.Project, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.Exec("UPDATE projects SET checker_auto_mode = ? WHERE id = ?", on, id)
+	res, err := tx.Exec(query, on, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to set the checker mode: %w", err)
+		return nil, fmt.Errorf("failed to set the %s: %w", what, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return nil, fmt.Errorf("failed to set the checker mode: %w", err)
+		return nil, fmt.Errorf("failed to set the %s: %w", what, err)
 	}
 	if n == 0 {
 		return nil, notFoundf("project not found with ID: %d", id)

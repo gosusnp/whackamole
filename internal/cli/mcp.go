@@ -251,7 +251,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 
 	addFindingTools(s, db.NewFindingStore(database, history), caller)
 	commands := db.NewCommandStore(database)
-	grantor := grantor{projects: projectStore, commands: commands, directories: directories}
+	grantor := grantor{projects: projectStore, commands: commands, directories: directories, sandboxes: db.NewSandboxStore(database)}
 	addSessionTools(s, sessionStore, grantor, caller)
 	plans := db.NewPlanStore(database, history)
 	addPlanTools(s, plans, caller)

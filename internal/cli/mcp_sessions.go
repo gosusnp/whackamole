@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
@@ -60,17 +61,35 @@ func registerSessionHandler(store *db.SessionStore, grantor grantor, caller call
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		rules, err := crewPrompt(session.Role)
+		crew, err := store.List(session.TaskID)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		diagnosing := slices.ContainsFunc(crew, func(s types.Session) bool { return s.Role == types.RoleDoctor })
+		rules, err := crewPrompt(session.Role, diagnosing)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		given, err := grantor.forTask(session.TaskID, session.Role, caller.cwd)
+		// A doctor is told what its checker gets.
+		asRole := session.Role
+		if asRole == types.RoleDoctor {
+			asRole = types.RoleReviewer
+		}
+		given, err := grantor.forTask(session.TaskID, asRole, caller.cwd)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		if session.Role == types.RoleDoctor {
+			rules += "\n" + given.sandboxSummary()
+			given.commands, err = grantor.doctorCommands(session.TaskID, caller.cwd)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+		}
 		if len(given.commands) > 0 {
-			section, err := commandsPrompt(session.Role, given.commands)
+			// A diagnostic checker's rules say what a blocked command means.
+			section, err := commandsPrompt(session.Role, given.commands, given.sandbox.Enabled && !diagnosing)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

@@ -1,0 +1,285 @@
+// Copyright 2026 Jimmy Ma
+// SPDX-License-Identifier: MIT
+
+package cli
+
+import (
+	"database/sql"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/gosusnp/whackamole/internal/db"
+	"github.com/gosusnp/whackamole/internal/types"
+	"github.com/spf13/cobra"
+)
+
+// sandboxAppliesNext is when a change to the sandbox takes effect.
+const sandboxAppliesNext = "This applies to checkers started or woken from now on. " +
+	"Running checkers keep their old sandbox settings until stopped and woken."
+
+var projectSandboxCmd = &cobra.Command{
+	Use:   "sandbox",
+	Short: "Confine the commands of a project's checkers",
+	Long: `Choose how Claude Code's sandbox confines a project's checkers. It is on by
+default. Their commands can write in their working directory and temporary
+directories, and reach no network host but this machine's own. Your own Claude
+Code settings also apply, and can allow more. It limits mistakes and hostile
+code, but is not a security boundary.
+
+What you add, and turning it off, apply in the project's allowed directories
+(see "whack project dir"). Elsewhere checkers are sandboxed with nothing added.
+
+To find what your checks need, tell an agent: "Make a task to set up the checker
+sandbox, and register as its doctor."`,
+}
+
+var projectSandboxShowCmd = &cobra.Command{
+	Use:   "show <key>",
+	Short: "Show the sandbox settings",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			out := cmd.OutOrStdout()
+			entries, invalid, err := db.NewSandboxStore(database).List(p.ID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Sandbox: %s\n", onOff(p.CheckerSandbox))
+			if p.CheckerSandbox {
+				fmt.Fprintf(out, "Repository settings: %s\n", loadedOrIgnored(p.CheckerRepoSettings))
+			} else {
+				fmt.Fprintln(out, "Repository settings: loaded, as the sandbox is off")
+			}
+			if len(entries.WriteDirs)+len(entries.Hosts)+len(entries.Env) == 0 {
+				fmt.Fprintln(out, "Added: nothing")
+			}
+			printSandboxEntries(out, entries)
+			for _, e := range invalid {
+				fmt.Fprintf(out, "Not used: %s %s: %s\n", e.Kind, printableLine(e.Name), printableLine(e.Reason))
+			}
+			printSandboxWarnings(out, db.SandboxWarnings(entries, getDBPath(cmd)))
+			if err := checkSandbox(); p.CheckerSandbox && err != nil {
+				fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
+			}
+			return noteNoSandboxDirectory(out, database, p)
+		})
+	},
+}
+
+func sandboxSwitchCmd(on bool) *cobra.Command {
+	short := "Turn the sandbox on"
+	if !on {
+		short = "Turn the sandbox off"
+	}
+	return &cobra.Command{
+		Use:   onOff(on) + " <key>",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+				store := db.NewProjectStore(database, db.NewHistoryStore(database))
+				if _, err := store.SetCheckerSandbox(p.ID, on); err != nil {
+					return err
+				}
+				out := cmd.OutOrStdout()
+				fmt.Fprintf(out, "Sandbox of %s checkers: %s\n", p.Key, onOff(on))
+				if !on {
+					fmt.Fprintln(out, "Checkers now run project commands unsandboxed, with whatever code is there.")
+				} else if err := checkSandbox(); err != nil {
+					fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
+				}
+				fmt.Fprintln(out, sandboxAppliesNext)
+				// On is what checkers get anywhere.
+				if on {
+					return nil
+				}
+				return noteNoSandboxDirectory(out, database, p)
+			})
+		},
+	}
+}
+
+var projectSandboxRepoCmd = &cobra.Command{
+	Use:   "repo-settings <key> <load|ignore>",
+	Short: "Choose whether sandboxed checkers load the repository's Claude Code settings",
+	Long: `Sandboxed checkers ignore the .claude settings of the repository, and load its
+CLAUDE.md files. Loading the settings lets the repository run hooks outside the
+sandbox and change what it allows.`,
+	Args: cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if args[1] != "load" && args[1] != "ignore" {
+			return fmt.Errorf("invalid choice %q: expected load or ignore", args[1])
+		}
+		load := args[1] == "load"
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			if _, err := store.SetCheckerRepoSettings(p.ID, load); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Repository settings for %s checkers: %s\n", p.Key, loadedOrIgnored(load))
+			if load {
+				fmt.Fprintln(out, "A repository can now get around the sandbox. Do this only for code you trust.")
+			}
+			fmt.Fprintln(out, sandboxAppliesNext)
+			if !load {
+				return nil
+			}
+			return noteNoSandboxDirectory(out, database, p)
+		})
+	},
+}
+
+var projectSandboxAddCmd = &cobra.Command{
+	Use:   "add <key>",
+	Short: "Let sandboxed checkers write a directory, reach a host or get a variable",
+	Example: "  whack project sandbox add myapp --write ~/.cache/checkers --env GOCACHE=$HOME/.cache/checkers\n" +
+		"  whack project sandbox add myapp --host proxy.golang.org",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		entries, err := flagEntries(cmd, true)
+		if err != nil {
+			return err
+		}
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			added, err := db.NewSandboxStore(database).Add(p.ID, entries)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Added to the sandbox of %s:\n", p.Key)
+			printSandboxEntries(out, added)
+			printSandboxWarnings(out, db.SandboxWarnings(added, getDBPath(cmd)))
+			fmt.Fprintln(out, sandboxAppliesNext)
+			return noteNoSandboxDirectory(out, database, p)
+		})
+	},
+}
+
+var projectSandboxRmCmd = &cobra.Command{
+	Use:     "rm <key>",
+	Short:   "Remove directories, hosts or variables",
+	Example: "  whack project sandbox rm myapp --host proxy.golang.org --env GOCACHE",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		entries, err := flagEntries(cmd, false)
+		if err != nil {
+			return err
+		}
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			if err := db.NewSandboxStore(database).Remove(p.ID, entries); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Removed from the sandbox of %s:\n", p.Key)
+			printSandboxNames(out, entries)
+			fmt.Fprintln(out, sandboxAppliesNext)
+			return nil
+		})
+	},
+}
+
+// flagEntries returns the entries named by the flags. A variable needs a value
+// to be added, and is only named to be removed.
+func flagEntries(cmd *cobra.Command, withValues bool) (types.SandboxEntries, error) {
+	var entries types.SandboxEntries
+	// Arrays, not slices: a comma may be part of a path or a value.
+	dirs, _ := cmd.Flags().GetStringArray("write")
+	hosts, _ := cmd.Flags().GetStringArray("host")
+	env, _ := cmd.Flags().GetStringArray("env")
+
+	for _, dir := range dirs {
+		// As argDirectory: only here is a relative path resolved.
+		if dir != "" && dir != "~" && !strings.HasPrefix(dir, "~/") {
+			abs, err := filepath.Abs(dir)
+			if err != nil {
+				return entries, fmt.Errorf("failed to resolve %q: %w", dir, err)
+			}
+			dir = abs
+		}
+		entries.WriteDirs = append(entries.WriteDirs, types.DirectoryPath(dir))
+	}
+	entries.Hosts = hosts
+	for _, v := range env {
+		name, value, found := strings.Cut(v, "=")
+		if withValues && !found {
+			return entries, fmt.Errorf("invalid variable %q: expected NAME=VALUE", v)
+		}
+		entries.Env = append(entries.Env, types.EnvVar{Name: name, Value: value})
+	}
+	return entries, nil
+}
+
+func printSandboxEntries(out io.Writer, e types.SandboxEntries) {
+	for _, d := range e.WriteDirs {
+		fmt.Fprintf(out, "  write  %s\n", printableLine(string(d)))
+	}
+	for _, h := range e.Hosts {
+		fmt.Fprintf(out, "  host   %s\n", printableLine(h))
+	}
+	for _, v := range e.Env {
+		fmt.Fprintf(out, "  env    %s=%s\n", printableLine(v.Name), printableLine(v.Value))
+	}
+}
+
+// printSandboxNames prints entries as named to be removed.
+func printSandboxNames(out io.Writer, e types.SandboxEntries) {
+	for _, d := range e.WriteDirs {
+		fmt.Fprintf(out, "  write  %s\n", printableLine(string(d)))
+	}
+	for _, h := range e.Hosts {
+		fmt.Fprintf(out, "  host   %s\n", printableLine(h))
+	}
+	for _, v := range e.Env {
+		fmt.Fprintf(out, "  env    %s\n", printableLine(v.Name))
+	}
+}
+
+// noteNoSandboxDirectory says that what was set for the sandbox is not in effect
+// while the project has no allowed directory.
+func noteNoSandboxDirectory(out io.Writer, database *sql.DB, p *types.Project) error {
+	paths, err := db.NewDirectoryStore(database).List(p.ID)
+	if err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		fmt.Fprintf(out, "%[1]s has no allowed directory: checkers are sandboxed with nothing added, and these settings "+
+			"apply nowhere. Run `whack project dir add %[1]s` in your project's directory.\n", p.Key)
+	}
+	return nil
+}
+
+func printSandboxWarnings(out io.Writer, warnings []string) {
+	for _, w := range warnings {
+		fmt.Fprintf(out, "Warning: %s\n", printableLine(w))
+	}
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+func loadedOrIgnored(load bool) string {
+	if load {
+		return "loaded"
+	}
+	return "ignored"
+}
+
+func init() {
+	projectCmd.AddCommand(projectSandboxCmd)
+	projectSandboxCmd.AddCommand(projectSandboxShowCmd, sandboxSwitchCmd(true), sandboxSwitchCmd(false),
+		projectSandboxRepoCmd, projectSandboxAddCmd, projectSandboxRmCmd)
+
+	for _, cmd := range []*cobra.Command{projectSandboxAddCmd, projectSandboxRmCmd} {
+		cmd.Flags().StringArray("write", nil, "directory checkers may write (repeatable)")
+		cmd.Flags().StringArray("host", nil, "network host checkers may reach (repeatable)")
+	}
+	projectSandboxAddCmd.Flags().StringArray("env", nil, "variable to set, as NAME=VALUE (repeatable)")
+	projectSandboxRmCmd.Flags().StringArray("env", nil, "variable to unset, by name (repeatable)")
+}

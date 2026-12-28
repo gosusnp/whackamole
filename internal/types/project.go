@@ -33,6 +33,12 @@ type Project struct {
 	// CheckerAutoMode starts the project's checkers in Claude Code's auto
 	// permission mode, which approves or blocks what would otherwise prompt.
 	CheckerAutoMode bool `json:"checkerAutoMode"`
+	// CheckerSandbox runs the commands of the project's checkers in Claude
+	// Code's sandbox.
+	CheckerSandbox bool `json:"checkerSandbox"`
+	// CheckerRepoSettings lets sandboxed checkers load the repository's Claude
+	// Code settings.
+	CheckerRepoSettings bool `json:"checkerRepoSettings"`
 }
 
 // DirectoryPath is the absolute path of a directory allowed for a project.

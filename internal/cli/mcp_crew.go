@@ -120,11 +120,14 @@ const deniedGitOutput = "Bash(git * --output*)"
 // security the web search. It denies changing the project's files or its tasks,
 // the git subcommands of checkerDeniedGit, git's --output and the whack CLI. A
 // deny beats any allow rule of the user or the project. Files outside the
-// project, such as temporary ones, are left to the usual rules.
-func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand) (string, error) {
+// project, such as temporary ones, are left to the usual rules. A sandboxed one
+// is kept from editing by a hook instead, and its commands are confined.
+func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand, sandbox types.Sandbox) (string, error) {
 	var deny []string
-	for _, dir := range projectDirs(ctx, cwd) {
-		deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
+	if !sandbox.Enabled {
+		for _, dir := range projectDirs(ctx, cwd) {
+			deny = append(deny, editRule(dir, runtime.GOOS == "windows"))
+		}
 	}
 	deny = append(deny, "NotebookEdit", "mcp__whackamole__update_task",
 		"mcp__whackamole__set_steps", "mcp__whackamole__update_step",
@@ -145,10 +148,24 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 		allow = append(allow, "Bash("+string(c.Command)+")")
 	}
 
-	settings, err := json.Marshal(map[string]any{"permissions": map[string][]string{
-		"allow": allow,
-		"deny":  deny,
-	}})
+	var ask []string
+	if sandbox.Enabled && !sandbox.RepoSettings {
+		repoDeny, repoAsk, err := repoRules(ctx, cwd)
+		if err != nil {
+			return "", err
+		}
+		deny, ask = append(deny, repoDeny...), repoAsk
+	}
+
+	permissions := map[string][]string{"allow": allow, "deny": deny}
+	if len(ask) > 0 {
+		permissions["ask"] = ask
+	}
+	all := map[string]any{"permissions": permissions}
+	if sandbox.Enabled {
+		restrictInSandbox(all, sandbox)
+	}
+	settings, err := json.Marshal(all)
 	if err != nil {
 		return "", fmt.Errorf("failed to write the permission settings: %w", err)
 	}
@@ -197,6 +214,12 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 // editRule returns the permission rule matching every file under the absolute
 // path dir.
 func editRule(dir string, windows bool) string {
+	// The leading slash makes it "//", an absolute path.
+	return "Edit(/" + patternPath(dir, windows) + "/**)"
+}
+
+// patternPath writes the absolute path dir as part of a rule's pattern.
+func patternPath(dir string, windows bool) string {
 	if windows {
 		// Claude Code matches C:\dir as /c/dir.
 		dir = strings.ReplaceAll(dir, `\`, "/")
@@ -204,10 +227,8 @@ func editRule(dir string, windows bool) string {
 			dir = "/" + strings.ToLower(drive) + rest
 		}
 	}
-	// The path is a pattern, in which these would not match themselves.
-	dir = strings.NewReplacer("[", "?", "]", "?", `\`, "?").Replace(dir)
-	// The leading slash makes it "//", an absolute path.
-	return "Edit(/" + dir + "/**)"
+	// In a pattern these would not match themselves.
+	return strings.NewReplacer("[", "?", "]", "?", `\`, "?").Replace(dir)
 }
 
 // uuidPattern matches the form of a Claude Code session ID.
@@ -318,9 +339,9 @@ var ansiColour = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 func addCrewTools(s *server.MCPServer, store *db.SessionStore, grantor grantor, plans *db.PlanStore, caller callerSession) {
 	s.AddTool(mcp.NewTool("open_crew",
-		mcp.WithDescription("Bring in other agents for a task: reuses a running session, wakes a stopped one, "+
+		mcp.WithDescription("Bring in other agents for a task: reuses a running session (restarting it for a doctor), wakes a stopped one, "+
 			"or starts a background one if there is none or claude no longer lists it. "+
-			"Only for the registered coder of the task: call register_session first."),
+			"Only for the registered coder or doctor of the task: call register_session first."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithArray("roles", mcp.Required(), mcp.WithStringItems(), mcp.Description("Roles to bring in: any of "+types.JoinRoles(types.CheckerRoles))),
 		mcp.WithString("purpose", mcp.Required(), mcp.Description("advice (on a plan) or review (of the work)")),
@@ -352,9 +373,24 @@ func openCrewHandler(store *db.SessionStore, grantor grantor, plans *db.PlanStor
 		defer mu.Unlock()
 
 		id := types.TaskID(taskID)
-		roles, err := store.CheckCanOpenCrew(id, caller.id, requested)
+		roles, leadRole, err := store.CheckCanOpenCrew(id, caller.id, requested)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
+		}
+
+		doctor := leadRole == types.RoleDoctor
+		var summary []string
+		if doctor {
+			given, err := grantor.forTask(id, types.RoleReviewer, caller.cwd)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			// Without the sandbox there is nothing to diagnose, and the commands
+			// would run unconfined.
+			if given.withheld != "" || !given.sandbox.Enabled {
+				return mcp.NewToolResultError("nothing started. " + given.sandboxSummary() + " " + given.withheld), nil
+			}
+			summary = []string{given.sandboxSummary()}
 		}
 
 		var lines []string
@@ -362,7 +398,7 @@ func openCrewHandler(store *db.SessionStore, grantor grantor, plans *db.PlanStor
 		// Notes on directories that are not allowed, each said once.
 		var withheld []string
 		for i, role := range roles {
-			line, reached, err := openRole(ctx, store, grantor, &sessions, caller, id, role, &withheld)
+			line, reached, err := openRole(ctx, store, grantor, &sessions, caller, leadRole, id, role, &withheld)
 			if err != nil {
 				// Keep the lines of the roles already handled: they are running.
 				lines = append(lines, fmt.Sprintf("%s: %v", role, err))
@@ -371,7 +407,8 @@ func openCrewHandler(store *db.SessionStore, grantor grantor, plans *db.PlanStor
 				}
 				return mcp.NewToolResultError(strings.Join(append(lines, withheld...), "\n")), nil
 			}
-			if reached {
+			// The plan is the coder's.
+			if reached && !doctor {
 				// The role is running: failing to record it must not say otherwise.
 				if err := plans.RecordOpened(id, caller.id, role, purpose, topic); err != nil {
 					line += fmt.Sprintf(" (not shown in the task's plan: %v)", err)
@@ -380,24 +417,25 @@ func openCrewHandler(store *db.SessionStore, grantor grantor, plans *db.PlanStor
 			lines = append(lines, fmt.Sprintf("%s: %s", role, line))
 		}
 
-		return mcp.NewToolResultText(strings.Join(append(lines, withheld...), "\n")), nil
+		lines = append(lines, withheld...)
+		return mcp.NewToolResultText(strings.Join(append(lines, summary...), "\n")), nil
 	}
 }
 
 // openRole makes sure one session is running for role, and says how to reach it.
 // reached is false if that session cannot act under the role.
-func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sessions *sessionList, caller callerSession, taskID types.TaskID, role types.Role, withheld *[]string) (line string, reached bool, err error) {
+func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sessions *sessionList, caller callerSession, leadRole types.Role, taskID types.TaskID, role types.Role, withheld *[]string) (line string, reached bool, err error) {
 	crew, err := store.List(taskID)
 	if err != nil {
 		return "", false, err
 	}
-	var registered, coder *types.Session
+	var registered, lead *types.Session
 	for i := range crew {
 		switch crew[i].Role {
 		case role:
 			registered = &crew[i]
-		case types.RoleCoder:
-			coder = &crew[i]
+		case leadRole:
+			lead = &crew[i]
 		}
 	}
 	name, err := store.Name(taskID, role)
@@ -411,7 +449,14 @@ func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sess
 			return "", false, err
 		}
 		if s != nil {
-			return fmt.Sprintf("already running, message %q", s.Name), true, nil
+			if leadRole != types.RoleDoctor {
+				return fmt.Sprintf("already running, message %q", s.Name), true, nil
+			}
+			// A running session keeps its settings, so a doctor's checker is
+			// stopped and woken to get the current ones.
+			if err := stopSession(ctx, sessions, *s); err != nil {
+				return "", false, err
+			}
 		}
 	}
 
@@ -425,6 +470,11 @@ func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sess
 		if registered != nil {
 			return fmt.Sprintf("%q is running but is not the registered session, so it cannot write findings. "+
 				"Ask the user to run `whack agent release %d %s`, then have it register.", s.Name, taskID, role), false, nil
+		}
+		// Its settings are unknown, so it may not be sandboxed.
+		if leadRole == types.RoleDoctor {
+			return "", false, fmt.Errorf("%q is running but whack did not start it with these settings. "+
+				"Ask the user to stop it, then call open_crew again", s.Name)
 		}
 		return fmt.Sprintf("already running but not registered yet, message %q", s.Name), true, nil
 	}
@@ -447,12 +497,12 @@ func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sess
 	if err != nil {
 		return "", false, err
 	}
-	coderName := coder.SessionName
+	leadName := lead.SessionName
 	if self != nil && self.Name != "" {
-		coderName = self.Name
+		leadName = self.Name
 	}
 
-	brief, err := briefPrompt(briefData{Role: role, TaskID: taskID, CoderName: coderName})
+	brief, err := briefPrompt(briefData{Role: role, TaskID: taskID, Lead: leadRole, LeadName: leadName})
 	if err != nil {
 		return "", false, err
 	}
@@ -483,6 +533,35 @@ func openRole(ctx context.Context, store *db.SessionStore, grantor grantor, sess
 		return "", false, err
 	}
 	return fmt.Sprintf("started in the background, message %q. The user can follow it with `claude attach %s`.", name, name) + replaced + note, true, nil
+}
+
+// stopSession stops a running checker and reads the listing again.
+func stopSession(ctx context.Context, sessions *sessionList, s claudeSession) error {
+	if s.ID == "" {
+		return fmt.Errorf("%q is running with its old settings and cannot be stopped from here: "+
+			"ask the user to stop it, from `claude agents`, then call open_crew again", s.Name)
+	}
+	byHand := fmt.Sprintf("ask the user to stop it with `claude stop %s`, then call open_crew again", s.ID)
+	if _, err := runClaude(ctx, "", "stop", s.ID); err != nil {
+		return fmt.Errorf("%q could not be stopped, so it keeps its old settings (%w): %s", s.Name, err, byHand)
+	}
+	for attempt := 1; ; attempt++ {
+		if err := sessions.refresh(ctx); err != nil {
+			return err
+		}
+		running, err := sessions.running(ctx, byID(s.SessionID))
+		if err != nil || running == nil {
+			return err
+		}
+		if attempt == 5 {
+			return fmt.Errorf("%q is still running with its old settings: %s", s.Name, byHand)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // wakeRole continues the stopped session old, which holds registered. Given
@@ -546,7 +625,15 @@ func roleFlags(ctx context.Context, grantor grantor, taskID types.TaskID, role t
 	if given.note != "" {
 		note = " " + given.note
 	}
-	settings, err := checkerSettings(ctx, cwd, role, given.commands)
+	if given.sandbox.Enabled {
+		if err := checkSandbox(); err != nil {
+			return nil, "", sandboxRefusal(err, given.withheld)
+		}
+		if err := checkSandboxDirs(instructionDirs(ctx, cwd)); err != nil {
+			return nil, "", fmt.Errorf("not started: %w. Tell the user", err)
+		}
+	}
+	settings, err := checkerSettings(ctx, cwd, role, given.commands, given.sandbox)
 	if err != nil {
 		return nil, "", err
 	}
@@ -556,7 +643,38 @@ func roleFlags(ctx context.Context, grantor grantor, taskID types.TaskID, role t
 	}
 	// Always set the mode, or the settings' defaultMode could start the session
 	// with permission checks bypassed.
-	return []string{"--permission-mode", checkerMode(given.auto), "--settings", settings}, note, nil
+	if given.sandbox.Enabled && !given.sandbox.RepoSettings {
+		flags = []string{"--setting-sources", "user"}
+		// For its instruction files: see restrictInSandbox. --add-dir takes
+		// several values, so a flag must follow it.
+		for _, dir := range instructionDirs(ctx, cwd) {
+			flags = append(flags, "--add-dir", dir)
+		}
+	}
+	return append(flags, "--permission-mode", checkerMode(given.auto), "--settings", settings), note, nil
+}
+
+// instructionDirs returns cwd and the root of its checkout, if another.
+func instructionDirs(ctx context.Context, cwd string) []string {
+	dirs := []string{cwd}
+	if out, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel"); err == nil {
+		if root := filepath.Clean(strings.TrimRight(out, "\r\n")); root != cwd {
+			dirs = append(dirs, root)
+		}
+	}
+	return dirs
+}
+
+// sandboxRefusal says why a checker was not started, and what the user can do.
+func sandboxRefusal(cause error, withheld string) error {
+	const fix = "Install what is missing, or the user can turn the sandbox off with `whack project sandbox off <key>` or in Crew settings; " +
+		"checkers then run project commands unsandboxed. This is the user's choice: tell them."
+	err := fmt.Errorf("not started: the checker sandbox cannot run, as %w. %s", cause, fix)
+	if withheld != "" {
+		// Turning it off has no effect outside the allowed directories.
+		err = fmt.Errorf("%w %s", err, withheld)
+	}
+	return err
 }
 
 func wakeError(taskID types.TaskID, role types.Role, err error) error {

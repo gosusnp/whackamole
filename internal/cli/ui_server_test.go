@@ -26,7 +26,7 @@ func newSecurityTestHandler(t *testing.T, allowedHosts ...string) http.Handler {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
 
-	handler, err := newUIServer(database, 8080, allowedHosts)
+	handler, err := newUIServer(database, "", 8080, allowedHosts)
 	require.NoError(t, err)
 	return handler
 }

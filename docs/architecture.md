@@ -56,12 +56,13 @@ The database holds the agent content and project commands, so a cloned repo must
 
 A task's **coder** session can bring in checking sessions with the `open_crew` MCP tool, which reuses, wakes or starts a Claude Code session per role.
 
+- **Doctor:** instead of a coder, a task can have a doctor, which has a checker run the project commands to find what the sandbox must allow. They stay apart so that the coder is never told how to widen it. A doctor's checkers are named apart, so that one left running is not taken for a checker of the work.
 - **Roles:** each session registers for one role on a task. A held role cannot be taken over, and a session holding a checker role cannot register on another task. The user can release it, and `open_crew` moves a checker's role to the session that continues or replaces it.
 - **Waking:** `claude --resume` with flags continues a stopped session in a copy under a new ID. `open_crew` passes them anyway, as without them the checker keeps the permissions it started with.
 - **Plan:** the coder's steps, and who was consulted or is to review, for the user to follow. `open_crew` and the reviewers record the agents' part. It gates nothing, and "done" is the agent's own claim.
 - **Findings:** review results, stored per task. `FindingStore` decides who may change what. Unclosed findings block deleting or cleaning up their task, but deleting the project removes them.
 - **Prompts:** the rules agents follow are in [`internal/cli/prompts/`](../internal/cli/prompts/), each rule in one file only.
-- **Allowed directories:** a task can be filed under any project, by agents too, so a project's commands and `auto` mode apply only in directories the user listed for it, which also make it the default project there ([`directories.go`](../internal/db/directories.go)). Tasks themselves are not restricted.
+- **Allowed directories:** a task can be filed under any project, by agents too, so a project's commands, `auto` mode and sandbox settings (including turning it off) apply only in directories the user listed for it, which also make it the default project there ([`directories.go`](../internal/db/directories.go)). Tasks themselves are not restricted.
 - **Project commands:** one lookup gives both the commands an agent is told about and what a checker may do unprompted ([`mcp_commands.go`](../internal/cli/mcp_commands.go)), so they cannot drift. A running session may learn of a new command before it is permitted to run it: permissions are set only when a session is started or woken.
 
 ### Trust Model
@@ -70,13 +71,19 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 
 Agents finish a task only with `close_task`, because clearing finished tasks deletes them for good. It and `remove_task` carry `anthropic/requiresUserInteraction`, so that Claude Code asks the user on every call, without a settings rule to install.
 
+Checkers also run sandboxed unless the project turns that off ([`mcp_sandbox.go`](../internal/cli/mcp_sandbox.go)):
+
+- Checkers' edit tools are blocked on any file by a hook, not a deny rule: Claude Code applies `Edit` rules to the sandbox too, which would stop builds writing in the checkout. Shell commands can therefore write there.
+- The repository's settings are left out (`--setting-sources user`), as their hooks run outside the sandbox. `--add-dir` brings back its `CLAUDE.md`, and its deny and ask rules are copied ([`repo_rules.go`](../internal/cli/repo_rules.go)).
+- The user's own settings are still merged in, and can widen the sandbox.
+
 **These are guards against mistakes, not a boundary.**
 
 - Other MCP clients may not ask before `close_task` or `remove_task`.
 - A full path, an alias or `bash -c` gets past the command rules.
-- Commands allowed by the user's or project's settings can still change files.
+- Commands allowed by the user's settings, or the project's where they are loaded, can still change files.
 - Whoever can write `~/.whackamole.yaml` chooses the database, and with it the project commands and allowed directories.
 - In `auto` mode a classifier judges what would have prompted, including commands that write files or reach the web UI. `auto` mode also approves edits in working directories without the classifier, so those you added outside this repository are likely editable unchecked.
 - Session IDs are left out of MCP results, so an agent is not handed what it needs to act under another's role. A shell can still get them, and so can whoever reaches the web UI, which shows them with their folders. An ID lets one act under its role, the coder's included, and `claude --resume` its conversation.
 
-Project commands run unprompted and unsandboxed, and `auto` mode lifts prompts. So both, and the allowed directories, are set only through the CLI and web UI, never MCP. Whoever reaches the web UI can set them. A checker already running keeps its permissions when a command or directory is removed, or auto mode turned off. Commands are also limited to characters that mean nothing to a shell or a permission rule.
+Project commands run unprompted, and `auto` mode and the sandbox settings change what a checker may do. So these, and the allowed directories, are set only through the CLI and web UI, never MCP. Sandboxed code can reach the web UI on loopback; this was accepted, as tests need it. Whoever reaches the web UI can set them. A checker already running keeps its permissions when a command or directory is removed, or auto mode turned off. Commands are also limited to characters that mean nothing to a shell or a permission rule.
