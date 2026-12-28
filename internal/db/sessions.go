@@ -24,11 +24,40 @@ func NewSessionStore(db *sql.DB, history *HistoryStore) *SessionStore {
 	return &SessionStore{db: db, history: history}
 }
 
+// RoleHeldError refuses to register a role that another session holds. It
+// carries the holder for TakeOver: its message must not name it.
+type RoleHeldError struct {
+	TaskID types.TaskID
+	Role   types.Role
+	Holder types.SessionID
+}
+
+func (e *RoleHeldError) Error() string {
+	return fmt.Sprintf("another session is already the %s of task %d. Do not release it yourself: "+
+		"ask the user, who can run `whack agent release %d %s`", e.Role, e.TaskID, e.TaskID, e.Role)
+}
+
 // Register records sessionID as holding role on a task. A role held by another
-// session is refused until the user releases it, or open_crew moves it with
+// session is refused until the user releases it, or it is moved with TakeOver,
 // Replace or ReleaseHolder. A session holds at most one role per task, and one
 // that holds a checker role cannot register on another task.
 func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID types.SessionID, cwd string) (*types.Session, error) {
+	return s.register(taskID, role, sessionID, cwd, "")
+}
+
+// TakeOver is Register for a lead role whose session claude no longer lists, as
+// after a conversation is moved to the background under a new ID. It moves the
+// role only while gone holds it and was registered in cwd. The caller must have
+// checked the listing.
+func (s *SessionStore) TakeOver(taskID types.TaskID, role types.Role, gone, sessionID types.SessionID, cwd string) (*types.Session, error) {
+	if !slices.Contains(types.LeadRoles, role) {
+		return nil, fmt.Errorf("only the coder or doctor role can be taken over, not %q", role)
+	}
+	return s.register(taskID, role, sessionID, cwd, gone)
+}
+
+// register replaces the holder of role only if it is gone and registered in cwd.
+func (s *SessionStore) register(taskID types.TaskID, role types.Role, sessionID types.SessionID, cwd string, gone types.SessionID) (*types.Session, error) {
 	role, err := types.ParseRole(string(role))
 	if err != nil {
 		return nil, err
@@ -57,7 +86,8 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 	}
 
 	var holder types.SessionID
-	err = tx.QueryRow("SELECT session_id FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&holder)
+	var holderCwd string
+	err = tx.QueryRow("SELECT session_id, cwd FROM sessions WHERE task_id = ? AND role = ?", taskID, role).Scan(&holder, &holderCwd)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("failed to check role: %w", err)
 	}
@@ -70,9 +100,8 @@ func (s *SessionStore) Register(taskID types.TaskID, role types.Role, sessionID 
 			return nil, err
 		}
 	}
-	if held && holder != sessionID {
-		return nil, fmt.Errorf("another session is already the %s of task %d. Do not release it yourself: "+
-			"ask the user, who can run `whack agent release %d %s`", role, taskID, taskID, role)
+	if held && holder != sessionID && (holder != gone || holderCwd != cwd) {
+		return nil, &RoleHeldError{TaskID: taskID, Role: role, Holder: holder}
 	}
 
 	_, err = tx.Exec(`INSERT INTO sessions (task_id, role, session_id, session_name, cwd) VALUES (?, ?, ?, ?, ?)
@@ -155,13 +184,14 @@ func (s *SessionStore) CheckCanOpenCrew(taskID types.TaskID, caller types.Sessio
 	if err := checkTaskExists(s.db, taskID); err != nil {
 		return nil, "", err
 	}
+	// A task with a doctor has no coder.
 	lead = types.RoleCoder
-	var isDoctor bool
-	if err := s.db.QueryRow("SELECT COUNT(*) > 0 FROM sessions WHERE task_id = ? AND role = ? AND session_id = ?",
-		taskID, types.RoleDoctor, caller).Scan(&isDoctor); err != nil {
-		return nil, "", fmt.Errorf("failed to check session: %w", err)
+	var diagnosing bool
+	if err := s.db.QueryRow("SELECT COUNT(*) > 0 FROM sessions WHERE task_id = ? AND role = ?",
+		taskID, types.RoleDoctor).Scan(&diagnosing); err != nil {
+		return nil, "", fmt.Errorf("failed to check for a doctor: %w", err)
 	}
-	if isDoctor {
+	if diagnosing {
 		lead = types.RoleDoctor
 	}
 	if err := checkRegistered(s.db, taskID, lead, caller); err != nil {
@@ -484,7 +514,12 @@ func checkRegistered(q rowQuerier, taskID types.TaskID, role types.Role, caller 
 		return fmt.Errorf("failed to get session: %w", err)
 	}
 	if registered != caller {
-		return fmt.Errorf("this session is not the registered %s of task %d", role, taskID)
+		var hint string
+		if slices.Contains(types.LeadRoles, role) {
+			// It may be the same conversation under a new ID: see TakeOver.
+			hint = ": call register_session"
+		}
+		return fmt.Errorf("this session is not the registered %s of task %d%s", role, taskID, hint)
 	}
 	return nil
 }

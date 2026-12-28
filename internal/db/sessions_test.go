@@ -93,6 +93,31 @@ func (s *SessionStoreTestSuite) TestTakeoverIsRefused() {
 	}
 }
 
+func (s *SessionStoreTestSuite) TestTakeOver() {
+	_, err := s.store.Register(s.task.ID, types.RoleCoder, "old", "/repo")
+	s.Require().NoError(err)
+
+	// The holder is named in the error's value, not its message.
+	_, err = s.store.Register(s.task.ID, types.RoleCoder, "new", "/repo")
+	var held *RoleHeldError
+	s.Require().ErrorAs(err, &held)
+	s.Equal(types.SessionID("old"), held.Holder)
+	s.NotContains(err.Error(), "old")
+
+	// Another directory, or a holder that has changed, is refused.
+	_, err = s.store.TakeOver(s.task.ID, types.RoleCoder, "old", "new", "/elsewhere")
+	s.ErrorContains(err, "another session is already the coder")
+	_, err = s.store.TakeOver(s.task.ID, types.RoleCoder, "stale", "new", "/repo")
+	s.ErrorContains(err, "another session is already the coder")
+
+	session, err := s.store.TakeOver(s.task.ID, types.RoleCoder, "old", "new", "/repo")
+	s.Require().NoError(err)
+	s.Equal(types.SessionID("new"), session.SessionID)
+
+	_, err = s.store.TakeOver(s.task.ID, types.RoleReviewer, "old", "new", "/repo")
+	s.ErrorContains(err, "only the coder or doctor")
+}
+
 func (s *SessionStoreTestSuite) TestReleaseThenRegister() {
 	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
 	s.Require().NoError(err)

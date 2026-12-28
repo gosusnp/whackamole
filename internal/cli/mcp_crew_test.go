@@ -256,6 +256,47 @@ func TestOpenCrew(t *testing.T) {
 		assert.NotContains(t, text, "not shown in the task's plan")
 	})
 
+	// A doctor whose conversation moved keeps its checker: nothing to release or
+	// stop by hand.
+	t.Run("lets a moved doctor take over and restart its checker", func(t *testing.T) {
+		f := doctorSetup(t)
+		sandbox(t, f)
+		moved := claudeSession{SessionID: "moved-session", Name: "my doctor", PID: 5}
+		running := claudeSession{ID: "job", SessionID: "reviewer-session", Name: "p1-2-reviewer-diagnostic", PID: 2}
+		halted := claudeSession{ID: "job", SessionID: "reviewer-session", Name: "p1-2-reviewer-diagnostic"}
+		woken := claudeSession{SessionID: "bbbbbbbb-copy", Name: "p1-2-reviewer-diagnostic", PID: 4}
+		list(t, f, "agents.json", moved, running)
+		list(t, f, "after-stop.json", moved, halted)
+		list(t, f, "after.json", moved, halted, woken)
+		handler := openCrewHandler(f.sessions, testGrantor(f.database),
+			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "moved-session", cwd: f.dir})
+		open := mcp.CallToolRequest{}
+		open.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
+
+		result, err := handler(t.Context(), open)
+		require.NoError(t, err)
+		text := result.Content[0].(mcp.TextContent).Text
+		assert.True(t, result.IsError, text)
+		assert.Contains(t, text, "not the registered doctor of task 2: call register_session")
+		assert.NotContains(t, text, "doctor-session")
+
+		register := mcp.CallToolRequest{}
+		register.Params.Arguments = map[string]any{"taskId": float64(2), "role": "doctor"}
+		result, err = registerSessionHandler(f.sessions, testGrantor(f.database), callerSession{id: "moved-session", cwd: f.dir})(t.Context(), register)
+		require.NoError(t, err)
+		text = result.Content[0].(mcp.TextContent).Text
+		require.False(t, result.IsError, text)
+		assert.Contains(t, text, "You took the role over from a session claude no longer lists: tell the user.")
+		assert.NotContains(t, text, "doctor-session")
+
+		result, err = handler(t.Context(), open)
+		require.NoError(t, err)
+		text = result.Content[0].(mcp.TextContent).Text
+		require.False(t, result.IsError, text)
+		assert.Contains(t, text, `woken, message "p1-2-reviewer-diagnostic"`)
+		assert.Equal(t, "job\n", read(f, "stopped"))
+	})
+
 	t.Run("starts a new checker once the doctor is released", func(t *testing.T) {
 		f := doctorSetup(t)
 		sandbox(t, f)
@@ -680,6 +721,44 @@ func TestOpenCrew(t *testing.T) {
 		assert.Contains(t, text, "not the registered session")
 		assert.Empty(t, f.agents(), "a role that cannot act is not recorded")
 		assert.Empty(t, read(f, "calls"))
+	})
+
+	t.Run("takes over a lead role only from a session claude no longer lists", func(t *testing.T) {
+		moved := claudeSession{SessionID: "moved-session", Name: "my coder", PID: 5}
+		for _, tc := range []struct {
+			name   string
+			listed []claudeSession
+			fail   bool
+			want   bool
+		}{
+			{name: "gone", listed: []claudeSession{moved}, want: true},
+			{name: "running", listed: []claudeSession{moved, coderSession}},
+			{name: "stopped", listed: []claudeSession{moved, {SessionID: "coder-session"}}},
+			// Says nothing about the holder.
+			{name: "caller not listed", listed: []claudeSession{}},
+			{name: "listing fails", listed: []claudeSession{moved}, fail: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := setup(t)
+				list(t, f, "agents.json", tc.listed...)
+				if tc.fail {
+					require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail-agents"), nil, 0o600))
+				}
+
+				session, takenOver, err := registerSession(t.Context(), f.sessions, 1, types.RoleCoder,
+					callerSession{id: "moved-session", cwd: f.dir})
+				assert.Equal(t, tc.want, takenOver)
+				if !tc.want {
+					assert.ErrorContains(t, err, "another session is already the coder")
+					if tc.fail {
+						assert.ErrorContains(t, err, "could not check whether that session is gone")
+					}
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, types.SessionID("moved-session"), session.SessionID)
+			})
+		}
 	})
 
 	t.Run("lists sessions once unless it starts one", func(t *testing.T) {

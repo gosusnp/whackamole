@@ -6,6 +6,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -31,7 +32,8 @@ func currentSession() callerSession {
 func addSessionTools(s *server.MCPServer, store *db.SessionStore, grantor grantor, caller callerSession) {
 	s.AddTool(mcp.NewTool("register_session",
 		mcp.WithDescription("Record your own session as holding a role on a task. Returns the rules for your role. "+
-			"Refused if another session holds the role: only the user can release it."),
+			"Refused if another session holds the role, which only the user can release. "+
+			"Exception: a coder or doctor role moves to you if claude no longer lists its session and it was registered in your directory."),
 		mcp.WithNumber("taskId", mcp.Required(), mcp.Description("The ID of the task")),
 		mcp.WithString("role", mcp.Required(), mcp.Description("Your role: one of "+types.JoinRoles(types.Roles))),
 	), registerSessionHandler(store, grantor, caller))
@@ -56,7 +58,7 @@ func registerSessionHandler(store *db.SessionStore, grantor grantor, caller call
 			return mcp.NewToolResultError("cannot identify your session: CLAUDE_CODE_SESSION_ID is not set"), nil
 		}
 
-		session, err := store.Register(types.TaskID(taskID), types.Role(role), caller.id, caller.cwd)
+		session, takenOver, err := registerSession(ctx, store, types.TaskID(taskID), types.Role(role), caller)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -102,10 +104,46 @@ func registerSessionHandler(store *db.SessionStore, grantor grantor, caller call
 			rules += "\n" + given.withheld
 		}
 
+		registered := fmt.Sprintf("Registered as %s of task %d.", session.Role, session.TaskID)
+		if takenOver {
+			registered += " You took the role over from a session claude no longer lists: tell the user."
+		}
 		return mcp.NewToolResultText(fmt.Sprintf(
-			"Registered as %s of task %d. Others will message you as %q; if your session has another name, tell the user.\n\n%s",
-			session.Role, session.TaskID, session.SessionName, rules)), nil
+			"%s Others will message you as %q; if your session has another name, tell the user.\n\n%s",
+			registered, session.SessionName, rules)), nil
 	}
+}
+
+// registerSession registers the caller, taking over a lead role whose session is
+// gone.
+func registerSession(ctx context.Context, store *db.SessionStore, taskID types.TaskID, role types.Role, caller callerSession) (session *types.Session, takenOver bool, err error) {
+	session, err = store.Register(taskID, role, caller.id, caller.cwd)
+	var held *db.RoleHeldError
+	if !errors.As(err, &held) || !slices.Contains(types.LeadRoles, held.Role) {
+		return session, false, err
+	}
+	gone, listErr := isGone(ctx, held.Holder, caller.id)
+	if listErr != nil {
+		return nil, false, fmt.Errorf("%w (could not check whether that session is gone: %w)", err, listErr)
+	}
+	if !gone {
+		return nil, false, err
+	}
+	session, err = store.TakeOver(taskID, held.Role, held.Holder, caller.id, caller.cwd)
+	return session, err == nil, err
+}
+
+// isGone reports whether claude lists caller but not holder, running or stopped.
+// A listing without the caller shows nothing about the holder, so then it does
+// not count as gone.
+func isGone(ctx context.Context, holder, caller types.SessionID) (bool, error) {
+	var sessions sessionList
+	self, err := sessions.find(ctx, byID(caller))
+	if err != nil || self == nil {
+		return false, err
+	}
+	old, err := sessions.find(ctx, byID(holder))
+	return err == nil && old == nil, err
 }
 
 func findCrewHandler(store *db.SessionStore) server.ToolHandlerFunc {
