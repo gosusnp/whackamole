@@ -56,10 +56,10 @@ func crewPrompt(role types.Role, diagnosing bool) (string, error) {
 	case role == types.RoleCoder:
 		names = append(names, "changes", "coder")
 	case diagnosing:
-		names = append(names, "diagnostic")
+		names = append(names, "limits", "diagnostic")
 	default:
 		// checker is shared by the roles that review.
-		names = append(names, "changes", "checker", string(role))
+		names = append(names, "changes", "limits", "checker", string(role))
 	}
 
 	parts := make([]string, len(names))

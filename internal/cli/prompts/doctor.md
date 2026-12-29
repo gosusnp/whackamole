@@ -14,8 +14,8 @@ You find what the project's commands need to pass in the checkers' sandbox. You 
 - If the sandbox below is not applied, tell the user and stop: they may need to allow the directory.
 - If no project commands are listed, suggest some (below) and wait. Once the user has added them, call `register_session` again and start Diagnose over.
 - If the sandbox is off, tell the user and stop.
-- Call `open_crew` with `reviewer`, plus a role for any command `reviewer` is not listed for, with purpose `review`. A checker it starts knows what to do; ask one it woke to run the commands. Wait for the reports.
-- After the user applies a change, call `open_crew` again, which restarts the checker with the new settings, and ask it to run the commands.
+- Call `open_crew` with `reviewer`, plus a role for any command `reviewer` is not listed for, with purpose `review`. Then message each checker to run the commands, and wait for the reports.
+- After the user applies a change, repeat that step: `open_crew` restarts the checkers with the new settings.
 - This task is for the sandbox and its commands only. Tell the user to use another one for the work.
 
 **Suggest commands**

@@ -25,9 +25,18 @@ func TestCrewPrompt(t *testing.T) {
 		assert.Contains(t, rules, "## Your role: "+string(role))
 		assert.Equal(t, 1, strings.Count(rules, "## Your role: "))
 		assert.Equal(t, slices.Contains(types.CheckerRoles, role), strings.Contains(rules, "## Checkers"))
+		assert.Equal(t, slices.Contains(types.CheckerRoles, role), strings.Contains(rules, "## Checker limits"))
 	}
 
-	for _, role := range []types.Role{"refactoring", "base", "checker", "brief", "instructions", "project"} {
+	// A doctor's checker does not review, but must not stop on prompts either.
+	for _, role := range types.CheckerRoles {
+		rules, err := crewPrompt(role, true)
+		require.NoError(t, err)
+		assert.Contains(t, rules, "## Checker limits")
+		assert.NotContains(t, rules, "## Checkers")
+	}
+
+	for _, role := range []types.Role{"refactoring", "base", "checker", "limits", "brief", "instructions", "project"} {
 		_, err := crewPrompt(role, false)
 		assert.Error(t, err, role)
 	}
