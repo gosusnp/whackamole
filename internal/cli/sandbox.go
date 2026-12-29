@@ -32,8 +32,8 @@ code, but is not a security boundary.
 What you add, and turning it off, apply in the project's allowed directories
 (see "whack project dir"). Elsewhere checkers are sandboxed with nothing added.
 
-To find what your checks need, tell an agent: "Make a task to set up the checker
-sandbox, and register as its doctor."`,
+To find what your checks need, run /whackamole:doctor in a new Claude Code
+session, in one of the project's allowed directories.`,
 }
 
 var projectSandboxShowCmd = &cobra.Command{

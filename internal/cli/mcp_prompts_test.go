@@ -116,3 +116,27 @@ func TestMCPServerNamesProject(t *testing.T) {
 	assert.Contains(t, string(out), "project key for this directory is `app`")
 	assert.NotContains(t, string(out), dir)
 }
+
+func TestMCPServerOffersDoctorPrompt(t *testing.T) {
+	s, err := createMCPServer(filepath.Join(t.TempDir(), "whack.db"))
+	require.NoError(t, err)
+	response := s.HandleMessage(context.Background(), json.RawMessage(
+		`{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"doctor"}}`))
+
+	out, err := json.Marshal(response)
+	require.NoError(t, err)
+	var got struct {
+		Result struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"messages"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(out, &got))
+	require.Len(t, got.Result.Messages, 1)
+	assert.Equal(t, "user", got.Result.Messages[0].Role)
+	assert.Equal(t, requestDoctorPrompt, got.Result.Messages[0].Content.Text)
+}

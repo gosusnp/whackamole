@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"text/template"
 
 	"github.com/gosusnp/whackamole/internal/types"
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 )
 
 // The crew prompts. Each rule belongs in one of them only. A role's own rules
@@ -20,9 +23,11 @@ var (
 	promptFiles embed.FS
 
 	instructionsPrompt = readPrompt("instructions")
-	briefTemplate      = template.Must(template.New("brief").Parse(readPrompt("brief")))
-	commandsTemplate   = template.Must(template.New("commands").Parse(readPrompt("commands")))
-	projectTemplate    = template.Must(template.New("project").Parse(readPrompt("project")))
+	// requestDoctorPrompt is sent as the user's own message.
+	requestDoctorPrompt = strings.TrimSpace(readPrompt("request-doctor"))
+	briefTemplate       = template.Must(template.New("brief").Parse(readPrompt("brief")))
+	commandsTemplate    = template.Must(template.New("commands").Parse(readPrompt("commands")))
+	projectTemplate     = template.Must(template.New("project").Parse(readPrompt("project")))
 )
 
 // readPrompt returns an embedded prompt that must exist.
@@ -32,6 +37,19 @@ func readPrompt(name string) string {
 		panic(err)
 	}
 	return string(text)
+}
+
+// addUserPrompts adds the MCP prompts, which a client offers the user as
+// commands. Claude Code runs this one as /whackamole:doctor, after the
+// name install-claude-code registers.
+func addUserPrompts(s *server.MCPServer) {
+	const description = "Find what your checks need in the checker sandbox"
+	s.AddPrompt(mcp.NewPrompt("doctor", mcp.WithPromptDescription(description)),
+		func(context.Context, mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+			return mcp.NewGetPromptResult(description, []mcp.PromptMessage{
+				mcp.NewPromptMessage(mcp.RoleUser, mcp.NewTextContent(requestDoctorPrompt)),
+			}), nil
+		})
 }
 
 // briefData fills the first prompt of a session that whack starts.

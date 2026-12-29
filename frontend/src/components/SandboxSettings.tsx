@@ -23,7 +23,7 @@ const REPO_SETTINGS = [
   { value: 'load', label: 'Load' },
 ];
 
-const DOCTOR_REQUEST = 'Make a task to set up the checker sandbox, and register as its doctor.';
+const DOCTOR_COMMAND = '/whackamole:doctor';
 
 interface SandboxSettingsProps {
   projectId: number;
@@ -170,6 +170,16 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
               </Text>
             </div>
           )}
+          {/* Hidden where checkers are unsandboxed or cannot start: there is no sandbox to diagnose. */}
+          {sandbox.enabled && !sandbox.unavailable && (
+            <div>
+              <Text small muted>
+                To find what your checks need, run this in a new Claude Code session, in one of the
+                project's allowed directories:
+              </Text>
+              <CopyableValue value={DOCTOR_COMMAND} label="Copy the doctor command" />
+            </div>
+          )}
           <Text small muted>
             The repository's Claude Code settings. Loading them lets the repository get around the
             sandbox.
@@ -267,10 +277,6 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
               ? 'Running checkers keep their old sandbox settings until stopped and woken.'
               : ''}
           </Text>
-          <Text small muted>
-            To find what your checks need, tell an agent:
-          </Text>
-          <CopyableValue value={DOCTOR_REQUEST} label="Copy the doctor request" />
         </>
       )}
     </Columns>

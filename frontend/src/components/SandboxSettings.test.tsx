@@ -88,6 +88,24 @@ describe('SandboxSettings', () => {
     );
   });
 
+  it('shows the doctor command', async () => {
+    mockFetch.mockResolvedValueOnce(ok(sandbox));
+    render(<SandboxSettings projectId={3} open />);
+
+    expect(await screen.findByText('/whackamole:doctor')).toBeInTheDocument();
+  });
+
+  it.each([{ enabled: false }, { unavailable: 'bubblewrap is missing' }])(
+    'hides the doctor command when it cannot help: %o',
+    async (state) => {
+      mockFetch.mockResolvedValueOnce(ok({ ...sandbox, ...state }));
+      render(<SandboxSettings projectId={3} open />);
+
+      await screen.findByRole('group', { name: 'Sandbox' });
+      expect(screen.queryByText('/whackamole:doctor')).not.toBeInTheDocument();
+    },
+  );
+
   it('turns the sandbox off', async () => {
     mockFetch.mockResolvedValueOnce(ok(sandbox));
     mockFetch.mockResolvedValueOnce(ok({ ...sandbox, enabled: false }));

@@ -256,6 +256,7 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 	plans := db.NewPlanStore(database, history)
 	addPlanTools(s, plans, caller)
 	addCrewTools(s, sessionStore, grantor, plans, caller)
+	addUserPrompts(s)
 
 	return s, nil
 }
