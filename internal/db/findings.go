@@ -20,12 +20,11 @@ const findingColumns = "task_id, kind, seq, owner, assignee, from_user, location
 const needsUserSQL = "(user_question != '' AND user_answer = '')"
 
 type FindingStore struct {
-	db      *sql.DB
-	history *HistoryStore
+	db *sql.DB
 }
 
-func NewFindingStore(db *sql.DB, history *HistoryStore) *FindingStore {
-	return &FindingStore{db: db, history: history}
+func NewFindingStore(db *sql.DB) *FindingStore {
+	return &FindingStore{db: db}
 }
 
 // NewFinding is the input to Add.
@@ -233,7 +232,7 @@ func (s *FindingStore) recordChange(tx *sql.Tx, taskID types.TaskID) error {
 	if err := tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", taskID).Scan(&projectID); err != nil {
 		return fmt.Errorf("failed to get project of task: %w", err)
 	}
-	return s.history.AddUpdateTx(tx, "finding", int64(taskID), projectID, "update")
+	return addHistoryTx(tx, "finding", int64(taskID), projectID, "update")
 }
 
 // Summaries counts the findings of each task of a project that has any.

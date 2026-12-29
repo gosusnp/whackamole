@@ -30,7 +30,7 @@ func (s *DirectoryStoreTestSuite) SetupTest() {
 	database, err := Open(filepath.Join(s.T().TempDir(), "directories.db"))
 	s.Require().NoError(err)
 	s.db = database
-	s.projects = NewProjectStore(database, NewHistoryStore(database))
+	s.projects = NewProjectStore(database)
 	s.store = NewDirectoryStore(database)
 	s.project, err = s.projects.Create("Test Project", "myapp")
 	s.Require().NoError(err)

@@ -73,7 +73,7 @@ func TestWithheldNoteOfUnprintableDirectory(t *testing.T) {
 
 func testGrantor(database *sql.DB) grantor {
 	return grantor{
-		projects:    db.NewProjectStore(database, db.NewHistoryStore(database)),
+		projects:    db.NewProjectStore(database),
 		commands:    db.NewCommandStore(database),
 		directories: db.NewDirectoryStore(database),
 		sandboxes:   db.NewSandboxStore(database),
@@ -100,13 +100,12 @@ func TestOpenCrew(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = database.Close() })
 
-		history := db.NewHistoryStore(database)
-		p, err := db.NewProjectStore(database, history).Create("Test Project", "p1")
+		p, err := db.NewProjectStore(database).Create("Test Project", "p1")
 		require.NoError(t, err)
 		// Off for the tests of how sessions are started and woken.
-		_, err = db.NewProjectStore(database, history).SetCheckerSandbox(p.ID, false)
+		_, err = db.NewProjectStore(database).SetCheckerSandbox(p.ID, false)
 		require.NoError(t, err)
-		_, err = db.NewTaskStore(database, history).Create(p.ID, "Task", "Desc", "", "")
+		_, err = db.NewTaskStore(database).Create(p.ID, "Task", "Desc", "", "")
 		require.NoError(t, err)
 
 		dir := t.TempDir()
@@ -115,7 +114,7 @@ func TestOpenCrew(t *testing.T) {
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		t.Setenv("CLAUDE_CODE_MESSAGING_TOKEN", "parent-token")
 
-		sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
+		sessions := db.NewSessionStore(database)
 		commands := db.NewCommandStore(database)
 		_, err = sessions.Register(1, types.RoleCoder, "coder-session", dir)
 		require.NoError(t, err)
@@ -125,7 +124,7 @@ func TestOpenCrew(t *testing.T) {
 		handlers := map[types.SessionID]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){}
 		open := func(caller types.SessionID, roles ...any) (string, bool) {
 			if handlers[caller] == nil {
-				handlers[caller] = openCrewHandler(sessions, testGrantor(database), db.NewPlanStore(database, history), callerSession{id: caller, cwd: dir})
+				handlers[caller] = openCrewHandler(sessions, testGrantor(database), db.NewPlanStore(database), callerSession{id: caller, cwd: dir})
 			}
 			req := mcp.CallToolRequest{}
 			req.Params.Arguments = map[string]any{"taskId": float64(1), "roles": roles, "purpose": "review"}
@@ -134,7 +133,7 @@ func TestOpenCrew(t *testing.T) {
 			return result.Content[0].(mcp.TextContent).Text, result.IsError
 		}
 		agents := func() []types.TaskAgent {
-			task, err := db.NewTaskStore(database, history).Get(1)
+			task, err := db.NewTaskStore(database).Get(1)
 			require.NoError(t, err)
 			return task.Agents
 		}
@@ -233,7 +232,7 @@ func TestOpenCrew(t *testing.T) {
 	})
 
 	sandbox := func(t *testing.T, f fixture) {
-		_, err := db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerSandbox(1, true)
+		_, err := db.NewProjectStore(f.database).SetCheckerSandbox(1, true)
 		require.NoError(t, err)
 	}
 
@@ -268,8 +267,7 @@ func TestOpenCrew(t *testing.T) {
 	// doctorSetup gives task 2 a doctor with a running checker.
 	doctorSetup := func(t *testing.T) fixture {
 		f := setup(t)
-		history := db.NewHistoryStore(f.database)
-		_, err := db.NewTaskStore(f.database, history).Create(1, "Set up the sandbox", "", "", "")
+		_, err := db.NewTaskStore(f.database).Create(1, "Set up the sandbox", "", "", "")
 		require.NoError(t, err)
 		_, err = f.sessions.Register(2, types.RoleDoctor, "doctor-session", f.dir)
 		require.NoError(t, err)
@@ -279,7 +277,7 @@ func TestOpenCrew(t *testing.T) {
 	}
 	openAsDoctor := func(t *testing.T, f fixture) (string, bool) {
 		handler := openCrewHandler(f.sessions, testGrantor(f.database),
-			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "doctor-session", cwd: f.dir})
+			db.NewPlanStore(f.database), callerSession{id: "doctor-session", cwd: f.dir})
 		req := mcp.CallToolRequest{}
 		req.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
 		result, err := handler(t.Context(), req)
@@ -320,7 +318,7 @@ func TestOpenCrew(t *testing.T) {
 		list(t, f, "after-stop.json", moved, halted)
 		list(t, f, "after.json", moved, halted, woken)
 		handler := openCrewHandler(f.sessions, testGrantor(f.database),
-			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "moved-session", cwd: f.dir})
+			db.NewPlanStore(f.database), callerSession{id: "moved-session", cwd: f.dir})
 		open := mcp.CallToolRequest{}
 		open.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
 
@@ -363,7 +361,7 @@ func TestOpenCrew(t *testing.T) {
 		require.NoError(t, err)
 
 		handler := openCrewHandler(f.sessions, testGrantor(f.database),
-			db.NewPlanStore(f.database, db.NewHistoryStore(f.database)), callerSession{id: "new-coder", cwd: f.dir})
+			db.NewPlanStore(f.database), callerSession{id: "new-coder", cwd: f.dir})
 		req := mcp.CallToolRequest{}
 		req.Params.Arguments = map[string]any{"taskId": float64(2), "roles": []any{"reviewer"}, "purpose": "review"}
 		result, err := handler(t.Context(), req)
@@ -389,9 +387,8 @@ func TestOpenCrew(t *testing.T) {
 	t.Run("records in the plan why a role was brought in", func(t *testing.T) {
 		f := setup(t)
 		list(t, f, "agents.json", coderSession, reviewer)
-		history := db.NewHistoryStore(f.database)
 		handler := openCrewHandler(f.sessions, testGrantor(f.database),
-			db.NewPlanStore(f.database, history), callerSession{id: "coder-session", cwd: f.dir})
+			db.NewPlanStore(f.database), callerSession{id: "coder-session", cwd: f.dir})
 		call := func(args map[string]any) (string, bool) {
 			req := mcp.CallToolRequest{}
 			args["taskId"], args["roles"] = float64(1), []any{"reviewer"}
@@ -454,7 +451,7 @@ func TestOpenCrew(t *testing.T) {
 		f := setup(t)
 		_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
 		require.NoError(t, err)
-		_, err = db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, true)
+		_, err = db.NewProjectStore(f.database).SetCheckerAutoMode(1, true)
 		require.NoError(t, err)
 		_, err = db.NewDirectoryStore(f.database).Remove(1, f.dir)
 		require.NoError(t, err)
@@ -488,7 +485,7 @@ func TestOpenCrew(t *testing.T) {
 			f := setup(t)
 			_, err := f.commands.Add(types.ProjectCommand{ProjectID: 1, Command: "make ci", Description: "All checks"})
 			require.NoError(t, err)
-			_, err = db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, true)
+			_, err = db.NewProjectStore(f.database).SetCheckerAutoMode(1, true)
 			require.NoError(t, err)
 			registered, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
@@ -550,7 +547,7 @@ func TestOpenCrew(t *testing.T) {
 	})
 
 	setAuto := func(t *testing.T, f fixture, on bool) {
-		_, err := db.NewProjectStore(f.database, db.NewHistoryStore(f.database)).SetCheckerAutoMode(1, on)
+		_, err := db.NewProjectStore(f.database).SetCheckerAutoMode(1, on)
 		require.NoError(t, err)
 	}
 

@@ -21,17 +21,16 @@ func TestPlanTools(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 
-	history := db.NewHistoryStore(database)
-	tasks := db.NewTaskStore(database, history)
-	p, err := db.NewProjectStore(database, history).Create("Test Project", "p1")
+	tasks := db.NewTaskStore(database)
+	p, err := db.NewProjectStore(database).Create("Test Project", "p1")
 	require.NoError(t, err)
 	task, err := tasks.Create(p.ID, "Task", "Desc", "", "")
 	require.NoError(t, err)
 	taskID := float64(task.ID)
-	sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
+	sessions := db.NewSessionStore(database)
 	_, err = sessions.Register(task.ID, types.RoleCoder, "coder-session", "")
 	require.NoError(t, err)
-	store := db.NewPlanStore(database, history)
+	store := db.NewPlanStore(database)
 	coder := callerSession{id: "coder-session"}
 
 	call := func(handler server.ToolHandlerFunc, args map[string]any) (string, bool) {

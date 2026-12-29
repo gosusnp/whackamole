@@ -23,16 +23,15 @@ func TestFindings(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 
-	history := db.NewHistoryStore(database)
-	taskStore := db.NewTaskStore(database, history)
-	p, err := db.NewProjectStore(database, history).Create("Test Project", "p1")
+	taskStore := db.NewTaskStore(database)
+	p, err := db.NewProjectStore(database).Create("Test Project", "p1")
 	require.NoError(t, err)
 	task, err := taskStore.Create(p.ID, "Task", "Desc", "", "")
 	require.NoError(t, err)
 	taskID := float64(task.ID)
-	store := db.NewFindingStore(database, db.NewHistoryStore(database))
+	store := db.NewFindingStore(database)
 
-	sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
+	sessions := db.NewSessionStore(database)
 	caller := callerSession{id: "reviewer-session", cwd: "/repo"}
 	// find_crew must not reach the machine's own claude.
 	t.Setenv("PATH", t.TempDir())

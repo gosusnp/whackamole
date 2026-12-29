@@ -34,9 +34,8 @@ func TestMCPHandlers(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 
-	history := db.NewHistoryStore(database)
-	taskStore := db.NewTaskStore(database, history)
-	projectStore := db.NewProjectStore(database, history)
+	taskStore := db.NewTaskStore(database)
+	projectStore := db.NewProjectStore(database)
 
 	// Create a project first
 	p, err := projectStore.Create("Test Project", "p1")
@@ -128,7 +127,7 @@ func TestMCPHandlers(t *testing.T) {
 			args    map[string]any
 		}{
 			{listTasksHandler(taskStore, projectStore), map[string]any{"projectKey": "p2"}},
-			{showTaskHandler(taskStore, db.NewSessionStore(database, history)), map[string]any{"taskId": float64(task.ID)}},
+			{showTaskHandler(taskStore, db.NewSessionStore(database)), map[string]any{"taskId": float64(task.ID)}},
 		} {
 			req := mcp.CallToolRequest{}
 			req.Params.Arguments = c.args
@@ -147,7 +146,7 @@ func TestMCPHandlers(t *testing.T) {
 
 		req := mcp.CallToolRequest{}
 		req.Params.Arguments = map[string]any{"taskId": float64(task.ID)}
-		result, err := showTaskHandler(taskStore, db.NewSessionStore(database, history))(context.Background(), req)
+		result, err := showTaskHandler(taskStore, db.NewSessionStore(database))(context.Background(), req)
 		require.NoError(t, err)
 
 		fields, rest, found := strings.Cut(result.Content[0].(mcp.TextContent).Text, "Description (all that follows):\n")
@@ -360,9 +359,8 @@ func TestMCPHandlersRejectMissingArguments(t *testing.T) {
 	require.NoError(t, err)
 	defer database.Close()
 
-	history := db.NewHistoryStore(database)
-	taskStore := db.NewTaskStore(database, history)
-	projectStore := db.NewProjectStore(database, history)
+	taskStore := db.NewTaskStore(database)
+	projectStore := db.NewProjectStore(database)
 	_, err = projectStore.Create("Test Project", "p1")
 	require.NoError(t, err)
 
@@ -377,7 +375,7 @@ func TestMCPHandlersRejectMissingArguments(t *testing.T) {
 		{"close_task without status", closeTaskHandler(taskStore), map[string]any{"taskId": float64(1)}, "status"},
 		{"add_task without project", addTaskHandler(taskStore, projectStore), map[string]any{"name": "x"}, "projectKey"},
 		{"add_task without name", addTaskHandler(taskStore, projectStore), map[string]any{"projectKey": "p1"}, "name"},
-		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database, db.NewHistoryStore(database))), map[string]any{}, "taskId"},
+		{"show_task", showTaskHandler(taskStore, db.NewSessionStore(database)), map[string]any{}, "taskId"},
 		{"remove_task", removeTaskHandler(taskStore), map[string]any{}, "taskId"},
 		{"no arguments at all", removeTaskHandler(taskStore), nil, "taskId"},
 	}

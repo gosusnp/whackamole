@@ -40,7 +40,6 @@ func TestStoresEscapeOnSave(t *testing.T) {
 	database, err := Open(t.TempDir() + "/test.db")
 	require.NoError(t, err)
 	defer database.Close()
-	history := NewHistoryStore(database)
 
 	const (
 		dirty = "a\x1b\nb\n"
@@ -50,7 +49,7 @@ func TestStoresEscapeOnSave(t *testing.T) {
 		trimmed = `a\x1b` + "\nb"
 	)
 
-	projects := NewProjectStore(database, history)
+	projects := NewProjectStore(database)
 	p, err := projects.Create(dirty, "")
 	require.NoError(t, err)
 	assert.Equal(t, line, p.Name)
@@ -59,7 +58,7 @@ func TestStoresEscapeOnSave(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, line, p.Name)
 
-	tasks := NewTaskStore(database, history)
+	tasks := NewTaskStore(database)
 	task, err := tasks.Create(p.ID, dirty, dirty, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, line, task.Name)
@@ -73,13 +72,13 @@ func TestStoresEscapeOnSave(t *testing.T) {
 	assert.Equal(t, line, task.Name)
 	assert.Equal(t, text, task.Description)
 
-	sessions := NewSessionStore(database, history)
+	sessions := NewSessionStore(database)
 	_, err = sessions.Register(task.ID, types.RoleReviewer, "r", "/")
 	require.NoError(t, err)
 	_, err = sessions.Register(task.ID, types.RoleCoder, "c", "/")
 	require.NoError(t, err)
 
-	findings := NewFindingStore(database, history)
+	findings := NewFindingStore(database)
 	f, err := findings.Add(task.ID, NewFinding{
 		Role: types.RoleReviewer, Kind: types.FindingKindNit,
 		Location: dirty, What: dirty, SessionID: "r",
@@ -112,10 +111,9 @@ func TestBlankNamesAreRefused(t *testing.T) {
 	database, err := Open(t.TempDir() + "/test.db")
 	require.NoError(t, err)
 	defer database.Close()
-	history := NewHistoryStore(database)
 
-	_, err = NewProjectStore(database, history).Create("\r\n\u2028", "key")
+	_, err = NewProjectStore(database).Create("\r\n\u2028", "key")
 	assert.ErrorIs(t, err, ErrInvalid)
-	_, err = NewTaskStore(database, history).Create(1, "\n\u2029", "", "", "")
+	_, err = NewTaskStore(database).Create(1, "\n\u2029", "", "", "")
 	assert.ErrorIs(t, err, ErrInvalid)
 }

@@ -35,7 +35,7 @@ var agentFindingsCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		findings, err := db.NewFindingStore(database, db.NewHistoryStore(database)).List(types.TaskID(id), db.FindingFilter{})
+		findings, err := db.NewFindingStore(database).List(types.TaskID(id), db.FindingFilter{})
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,7 @@ var agentLsCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		crew, err := db.NewSessionStore(database, db.NewHistoryStore(database)).List(types.TaskID(id))
+		crew, err := db.NewSessionStore(database).List(types.TaskID(id))
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ var agentReleaseCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		if err := db.NewSessionStore(database, db.NewHistoryStore(database)).Release(types.TaskID(id), types.Role(args[1])); err != nil {
+		if err := db.NewSessionStore(database).Release(types.TaskID(id), types.Role(args[1])); err != nil {
 			return err
 		}
 

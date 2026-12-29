@@ -87,7 +87,7 @@ func sandboxSwitchCmd(on bool) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
-				store := db.NewProjectStore(database, db.NewHistoryStore(database))
+				store := db.NewProjectStore(database)
 				p, err := store.SetCheckerSandbox(p.ID, on)
 				if err != nil {
 					return err
@@ -129,7 +129,7 @@ sandbox and change what it allows.`,
 		}
 		load := args[1] == "load"
 		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
-			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			store := db.NewProjectStore(database)
 			if _, err := store.SetCheckerRepoSettings(p.ID, load); err != nil {
 				return err
 			}
@@ -176,7 +176,7 @@ or woken afterwards.`,
 				return noteNoSandboxDirectory(out, database, p)
 			}
 			on := args[1] == "on"
-			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			store := db.NewProjectStore(database)
 			p, err := store.SetCheckerDockerSocket(p.ID, on)
 			if err != nil {
 				return err

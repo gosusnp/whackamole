@@ -14,12 +14,11 @@ import (
 )
 
 type TaskStore struct {
-	db      *sql.DB
-	history *HistoryStore
+	db *sql.DB
 }
 
-func NewTaskStore(db *sql.DB, history *HistoryStore) *TaskStore {
-	return &TaskStore{db: db, history: history}
+func NewTaskStore(db *sql.DB) *TaskStore {
+	return &TaskStore{db: db}
 }
 
 func (s *TaskStore) Create(projectID types.ProjectID, name, description string, taskType types.TaskType, status types.TaskStatus) (*types.Task, error) {
@@ -66,7 +65,7 @@ func (s *TaskStore) Create(projectID types.ProjectID, name, description string, 
 		return nil, fmt.Errorf("failed to get last insert id: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "task", id, int64(projectID), "create"); err != nil {
+	if err := addHistoryTx(tx, "task", id, int64(projectID), "create"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -171,7 +170,7 @@ func (s *TaskStore) Update(id types.TaskID, name, description string, taskType t
 		return nil, fmt.Errorf("failed to update task: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "task", int64(id), projectID, "update"); err != nil {
+	if err := addHistoryTx(tx, "task", int64(id), projectID, "update"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -272,7 +271,7 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 		return nil, fmt.Errorf("failed to patch task: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "task", int64(id), projectID, "update"); err != nil {
+	if err := addHistoryTx(tx, "task", int64(id), projectID, "update"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -315,7 +314,7 @@ func (s *TaskStore) Delete(id types.TaskID) error {
 		return fmt.Errorf("failed to delete task: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "task", int64(id), projectID, "delete"); err != nil {
+	if err := addHistoryTx(tx, "task", int64(id), projectID, "delete"); err != nil {
 		return fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -365,7 +364,7 @@ func (s *TaskStore) DeleteCompleted(projectID types.ProjectID) error {
 		if _, err := tx.Exec("DELETE FROM tasks WHERE id = ?", id); err != nil {
 			return fmt.Errorf("failed to delete task %d: %w", id, err)
 		}
-		if err := s.history.AddUpdateTx(tx, "task", id, int64(projectID), "delete"); err != nil {
+		if err := addHistoryTx(tx, "task", id, int64(projectID), "delete"); err != nil {
 			return fmt.Errorf("failed to add history for task %d: %w", id, err)
 		}
 	}

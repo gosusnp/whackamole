@@ -32,8 +32,7 @@ var projectAddCmd = &cobra.Command{
 
 		key, _ := cmd.Flags().GetString("key")
 
-		history := db.NewHistoryStore(database)
-		store := db.NewProjectStore(database, history)
+		store := db.NewProjectStore(database)
 		p, err := store.Create(args[0], types.ProjectKey(key))
 		if err != nil {
 			return err
@@ -54,8 +53,7 @@ var projectListCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewProjectStore(database, history)
+		store := db.NewProjectStore(database)
 		projects, err := store.List()
 		if err != nil {
 			return err
@@ -89,8 +87,7 @@ var projectRmCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewProjectStore(database, history)
+		store := db.NewProjectStore(database)
 		p, err := store.GetByKey(key)
 		if err != nil {
 			return err
@@ -119,8 +116,7 @@ var projectShowCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewProjectStore(database, history)
+		store := db.NewProjectStore(database)
 		p, err := store.GetByKey(key)
 		if err != nil {
 			return err
@@ -184,7 +180,7 @@ woken afterwards. auto applies only in the project's allowed directories: see
 				return nil
 			}
 
-			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			store := db.NewProjectStore(database)
 			if _, err := store.SetCheckerAutoMode(p.ID, args[1] == "auto"); err != nil {
 				return err
 			}

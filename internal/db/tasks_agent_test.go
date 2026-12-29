@@ -17,9 +17,8 @@ func TestAgentTaskWrites(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
 
-	history := NewHistoryStore(database)
-	tasks := NewTaskStore(database, history)
-	project, err := NewProjectStore(database, history).Create("Test", "p1")
+	tasks := NewTaskStore(database)
+	project, err := NewProjectStore(database).Create("Test", "p1")
 	require.NoError(t, err)
 
 	finishing := []types.TaskStatus{"completed", "closed", "done", "DONE", "Com_pleted", "Closed"}

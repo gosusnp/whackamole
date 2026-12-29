@@ -197,10 +197,9 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		options...,
 	)
 
-	history := db.NewHistoryStore(database)
-	taskStore := db.NewTaskStore(database, history)
-	projectStore := db.NewProjectStore(database, history)
-	sessionStore := db.NewSessionStore(database, history)
+	taskStore := db.NewTaskStore(database)
+	projectStore := db.NewProjectStore(database)
+	sessionStore := db.NewSessionStore(database)
 
 	s.AddTool(mcp.NewTool("list_tasks",
 		mcp.WithDescription("List tasks for a project"),
@@ -249,11 +248,11 @@ func createMCPServer(path string) (*server.MCPServer, error) {
 		askUser,
 	), removeTaskHandler(taskStore))
 
-	addFindingTools(s, db.NewFindingStore(database, history), caller)
+	addFindingTools(s, db.NewFindingStore(database), caller)
 	commands := db.NewCommandStore(database)
 	grantor := grantor{projects: projectStore, commands: commands, directories: directories, sandboxes: db.NewSandboxStore(database)}
 	addSessionTools(s, sessionStore, grantor, caller)
-	plans := db.NewPlanStore(database, history)
+	plans := db.NewPlanStore(database)
 	addPlanTools(s, plans, caller)
 	addCrewTools(s, sessionStore, grantor, plans, caller)
 	addUserPrompts(s)

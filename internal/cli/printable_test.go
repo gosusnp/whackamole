@@ -41,10 +41,9 @@ func TestTaskShowEscapesStoredText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	database, err := db.Open(path)
 	require.NoError(t, err)
-	history := db.NewHistoryStore(database)
-	project, err := db.NewProjectStore(database, history).Create("Test", "test")
+	project, err := db.NewProjectStore(database).Create("Test", "test")
 	require.NoError(t, err)
-	task, err := db.NewTaskStore(database, history).Create(project.ID, "task", "", "", "")
+	task, err := db.NewTaskStore(database).Create(project.ID, "task", "", "", "")
 	require.NoError(t, err)
 	// Written past the store, which would escape it, as an older row is.
 	_, err = database.Exec("UPDATE tasks SET name = ?, description = ? WHERE id = ?",

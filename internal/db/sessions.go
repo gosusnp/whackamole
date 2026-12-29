@@ -16,12 +16,11 @@ import (
 const sessionColumns = "task_id, role, session_id, session_name, cwd, created_at, updated_at"
 
 type SessionStore struct {
-	db      *sql.DB
-	history *HistoryStore
+	db *sql.DB
 }
 
-func NewSessionStore(db *sql.DB, history *HistoryStore) *SessionStore {
-	return &SessionStore{db: db, history: history}
+func NewSessionStore(db *sql.DB) *SessionStore {
+	return &SessionStore{db: db}
 }
 
 // RoleHeldError refuses to register a role that another session holds. It
@@ -301,7 +300,7 @@ func (s *SessionStore) addHistory(tx *sql.Tx, taskID types.TaskID) error {
 	if err := tx.QueryRow("SELECT project_id FROM tasks WHERE id = ?", taskID).Scan(&projectID); err != nil {
 		return fmt.Errorf("failed to get project of task: %w", err)
 	}
-	return s.history.AddUpdateTx(tx, "session", int64(taskID), projectID, "update")
+	return addHistoryTx(tx, "session", int64(taskID), projectID, "update")
 }
 
 func checkChecker(role types.Role) error {

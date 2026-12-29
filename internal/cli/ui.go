@@ -70,8 +70,8 @@ func newUIServer(database *sql.DB, dbPath string, port int, allowedHosts []strin
 	mux := http.NewServeMux()
 
 	historyStore := db.NewHistoryStore(database)
-	projectStore := db.NewProjectStore(database, historyStore)
-	taskStore := db.NewTaskStore(database, historyStore)
+	projectStore := db.NewProjectStore(database)
+	taskStore := db.NewTaskStore(database)
 	configStore := db.NewConfigStore(database)
 
 	registerProjectHandlers(mux, projectStore)
@@ -79,11 +79,11 @@ func newUIServer(database *sql.DB, dbPath string, port int, allowedHosts []strin
 	registerTaskHandlers(mux, taskStore)
 	registerConfigHandlers(mux, configStore)
 	registerHistoryHandlers(mux, historyStore)
-	registerFindingHandlers(mux, db.NewFindingStore(database, historyStore))
+	registerFindingHandlers(mux, db.NewFindingStore(database))
 	registerCommandHandlers(mux, projectStore, db.NewCommandStore(database))
 	registerDirectoryHandlers(mux, projectStore, db.NewDirectoryStore(database))
 	registerSandboxHandlers(mux, projectStore, db.NewSandboxStore(database), dbPath)
-	registerSessionHandlers(mux, db.NewSessionStore(database, historyStore))
+	registerSessionHandlers(mux, db.NewSessionStore(database))
 
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 

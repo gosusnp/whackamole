@@ -18,9 +18,9 @@ func NewHistoryStore(db *sql.DB) *HistoryStore {
 	return &HistoryStore{db: db}
 }
 
-// AddUpdateTx inserts a new event record using an existing transaction.
+// addHistoryTx inserts a new event record using an existing transaction.
 // It does NOT perform cleanup to avoid side effects in the transaction.
-func (s *HistoryStore) AddUpdateTx(tx *sql.Tx, objectType string, objectID int64, projectID int64, operation string) error {
+func addHistoryTx(tx *sql.Tx, objectType string, objectID int64, projectID int64, operation string) error {
 	if objectType == "" || operation == "" {
 		return fmt.Errorf("object type and operation cannot be empty")
 	}

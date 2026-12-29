@@ -117,7 +117,7 @@ func TestSandboxAPI(t *testing.T) {
 	database, err := db.Open(filepath.Join(t.TempDir(), "ui.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
-	projects := db.NewProjectStore(database, db.NewHistoryStore(database))
+	projects := db.NewProjectStore(database)
 	_, err = projects.Create("App", "app")
 	require.NoError(t, err)
 

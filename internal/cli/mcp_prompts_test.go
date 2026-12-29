@@ -99,7 +99,7 @@ func TestMCPServerNamesProject(t *testing.T) {
 	database, err := db.Open(path)
 	require.NoError(t, err)
 	defer database.Close()
-	project, err := db.NewProjectStore(database, db.NewHistoryStore(database)).Create("App", "app")
+	project, err := db.NewProjectStore(database).Create("App", "app")
 	require.NoError(t, err)
 	dir := t.TempDir()
 	_, err = db.NewDirectoryStore(database).Add(project.ID, dir)

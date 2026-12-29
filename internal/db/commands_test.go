@@ -30,13 +30,12 @@ func (s *CommandStoreTestSuite) SetupTest() {
 	database, err := Open(filepath.Join(s.T().TempDir(), "commands.db"))
 	s.Require().NoError(err)
 	s.db = database
-	history := NewHistoryStore(database)
-	s.projects = NewProjectStore(database, history)
+	s.projects = NewProjectStore(database)
 	s.store = NewCommandStore(database)
 
 	s.project, err = s.projects.Create("Test Project", "myapp")
 	s.Require().NoError(err)
-	s.task, err = NewTaskStore(database, history).Create(s.project.ID, "Task", "", "", "")
+	s.task, err = NewTaskStore(database).Create(s.project.ID, "Task", "", "", "")
 	s.Require().NoError(err)
 }
 

@@ -22,12 +22,11 @@ const (
 // PlanStore holds the plan of a task: its steps, and which roles were consulted
 // or are to review. It gates nothing: it is for the user to follow the work.
 type PlanStore struct {
-	db      *sql.DB
-	history *HistoryStore
+	db *sql.DB
 }
 
-func NewPlanStore(db *sql.DB, history *HistoryStore) *PlanStore {
-	return &PlanStore{db: db, history: history}
+func NewPlanStore(db *sql.DB) *PlanStore {
+	return &PlanStore{db: db}
 }
 
 // planLine checks text that is shown on one line, to agents too: a line break
@@ -242,7 +241,7 @@ func (s *PlanStore) write(taskID types.TaskID, change func(*sql.Tx) error) error
 	if err := change(tx); err != nil {
 		return err
 	}
-	if err := s.history.AddUpdateTx(tx, "plan", int64(taskID), projectID, "update"); err != nil {
+	if err := addHistoryTx(tx, "plan", int64(taskID), projectID, "update"); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

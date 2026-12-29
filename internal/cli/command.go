@@ -129,7 +129,7 @@ func withProject(cmd *cobra.Command, key string, fn func(*sql.DB, *types.Project
 	}
 	defer database.Close()
 
-	p, err := db.NewProjectStore(database, db.NewHistoryStore(database)).GetByKey(types.ProjectKey(key))
+	p, err := db.NewProjectStore(database).GetByKey(types.ProjectKey(key))
 	if err != nil {
 		return err
 	}

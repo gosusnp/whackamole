@@ -25,7 +25,7 @@ func (s *SandboxStoreSuite) SetupTest() {
 	conn, err := Open(filepath.Join(s.T().TempDir(), "test.db"))
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = conn.Close() })
-	s.projects = NewProjectStore(conn, NewHistoryStore(conn))
+	s.projects = NewProjectStore(conn)
 	s.store = NewSandboxStore(conn)
 	p, err := s.projects.Create("App", "app")
 	s.Require().NoError(err)
@@ -136,8 +136,8 @@ func TestSandboxStoreSuite(t *testing.T) {
 }
 
 func (s *SandboxStoreSuite) TestCoderAndDoctorStayApart() {
-	tasks := NewTaskStore(s.projects.db, NewHistoryStore(s.projects.db))
-	sessions := NewSessionStore(s.projects.db, NewHistoryStore(s.projects.db))
+	tasks := NewTaskStore(s.projects.db)
+	sessions := NewSessionStore(s.projects.db)
 	for range 3 {
 		_, err := tasks.Create(s.project, "Task", "", "", "")
 		s.Require().NoError(err)

@@ -335,10 +335,10 @@ func TestUIAPI(t *testing.T) {
 			defer resp.Body.Close()
 			return resp.StatusCode
 		}
-		project, err := db.NewProjectStore(database, db.NewHistoryStore(database)).Create("Errors", "errs")
+		project, err := db.NewProjectStore(database).Create("Errors", "errs")
 		require.NoError(t, err)
 		id := strconv.FormatInt(int64(project.ID), 10)
-		_, err = db.NewProjectStore(database, db.NewHistoryStore(database)).Create("Taken", "cmds-taken")
+		_, err = db.NewProjectStore(database).Create("Taken", "cmds-taken")
 		require.NoError(t, err)
 
 		for _, c := range []struct {
@@ -363,11 +363,11 @@ func TestUIAPI(t *testing.T) {
 		}
 
 		// A task with a finding still open cannot be deleted.
-		task, err := db.NewTaskStore(database, db.NewHistoryStore(database)).Create(project.ID, "Reviewed", "", "", "")
+		task, err := db.NewTaskStore(database).Create(project.ID, "Reviewed", "", "", "")
 		require.NoError(t, err)
-		_, err = db.NewSessionStore(database, db.NewHistoryStore(database)).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
+		_, err = db.NewSessionStore(database).Register(task.ID, types.RoleReviewer, "reviewer-session", "")
 		require.NoError(t, err)
-		_, err = db.NewFindingStore(database, db.NewHistoryStore(database)).Add(task.ID, db.NewFinding{
+		_, err = db.NewFindingStore(database).Add(task.ID, db.NewFinding{
 			Role: types.RoleReviewer, Kind: types.FindingKindNit, What: "x", SessionID: "reviewer-session",
 		})
 		require.NoError(t, err)
@@ -390,12 +390,12 @@ func TestUIAPI(t *testing.T) {
 			require.NoError(t, err)
 			return strings.TrimSpace(string(body))
 		}
-		bare, err := db.NewTaskStore(database, db.NewHistoryStore(database)).Create(project.ID, "Bare", "", "", "")
+		bare, err := db.NewTaskStore(database).Create(project.ID, "Bare", "", "", "")
 		require.NoError(t, err)
 		assert.Equal(t, "[]", list(bare.ID))
 
 		// What waits on the user comes first.
-		findingStore := db.NewFindingStore(database, db.NewHistoryStore(database))
+		findingStore := db.NewFindingStore(database)
 		asked, err := findingStore.Add(task.ID, db.NewFinding{
 			Role: types.RoleReviewer, Kind: types.FindingKindQuestion, What: "y", SessionID: "reviewer-session",
 		})
@@ -411,10 +411,9 @@ func TestUIAPI(t *testing.T) {
 	})
 
 	t.Run("Sessions", func(t *testing.T) {
-		history := db.NewHistoryStore(database)
-		p, err := db.NewProjectStore(database, history).Create("Sessions", "sess")
+		p, err := db.NewProjectStore(database).Create("Sessions", "sess")
 		require.NoError(t, err)
-		task, err := db.NewTaskStore(database, history).Create(p.ID, "Crewed", "", "", "")
+		task, err := db.NewTaskStore(database).Create(p.ID, "Crewed", "", "", "")
 		require.NoError(t, err)
 
 		get := func() string {
@@ -428,15 +427,14 @@ func TestUIAPI(t *testing.T) {
 		}
 		assert.Equal(t, "[]", get())
 
-		_, err = db.NewSessionStore(database, history).Register(task.ID, types.RoleCoder, "coder-session", "/repo")
+		_, err = db.NewSessionStore(database).Register(task.ID, types.RoleCoder, "coder-session", "/repo")
 		require.NoError(t, err)
 		// The UI, unlike MCP results, gives the session ID.
 		assert.Contains(t, get(), `"sessionId":"coder-session"`)
 	})
 
 	t.Run("ProjectDirectories", func(t *testing.T) {
-		history := db.NewHistoryStore(database)
-		p, err := db.NewProjectStore(database, history).Create("Directories", "dirs")
+		p, err := db.NewProjectStore(database).Create("Directories", "dirs")
 		require.NoError(t, err)
 		url := server.URL + "/api/projects/" + strconv.FormatInt(int64(p.ID), 10) + "/directories"
 		dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -471,7 +469,7 @@ func TestUIAPI(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, remove())
 
 		// A directory another project lists is added, with a warning.
-		other, err := db.NewProjectStore(database, history).Create("Twin", "twin")
+		other, err := db.NewProjectStore(database).Create("Twin", "twin")
 		require.NoError(t, err)
 		_, err = db.NewDirectoryStore(database).Add(other.ID, dir)
 		require.NoError(t, err)
@@ -485,8 +483,7 @@ func TestUIAPI(t *testing.T) {
 	})
 
 	t.Run("ProjectCommands", func(t *testing.T) {
-		history := db.NewHistoryStore(database)
-		p, err := db.NewProjectStore(database, history).Create("Commands", "cmds")
+		p, err := db.NewProjectStore(database).Create("Commands", "cmds")
 		require.NoError(t, err)
 		url := server.URL + "/api/projects/" + strconv.FormatInt(int64(p.ID), 10) + "/commands"
 

@@ -44,11 +44,11 @@ func (s *HistoryStoreTestSuite) TearDownTest() {
 func (s *HistoryStoreTestSuite) addUpdate(objectType string, objectID, projectID int64, operation string) {
 	tx, err := s.db.Begin()
 	s.Require().NoError(err)
-	s.Require().NoError(s.historyStore.AddUpdateTx(tx, objectType, objectID, projectID, operation))
+	s.Require().NoError(addHistoryTx(tx, objectType, objectID, projectID, operation))
 	s.Require().NoError(tx.Commit())
 }
 
-func (s *HistoryStoreTestSuite) TestAddUpdateTx() {
+func (s *HistoryStoreTestSuite) TestAddHistoryTx() {
 	s.addUpdate("project", 1, 1, "created")
 
 	updates, err := s.historyStore.GetUpdates(0)

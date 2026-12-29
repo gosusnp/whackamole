@@ -42,14 +42,13 @@ var taskAddCmd = &cobra.Command{
 			return err
 		}
 
-		history := db.NewHistoryStore(database)
-		pStore := db.NewProjectStore(database, history)
+		pStore := db.NewProjectStore(database)
 		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
 
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 		t, err := store.Create(p.ID, args[0], taskDesc, types.TaskType(taskType), types.TaskStatus(taskStatus))
 		if err != nil {
 			return err
@@ -76,14 +75,13 @@ var taskListCmd = &cobra.Command{
 			return err
 		}
 
-		history := db.NewHistoryStore(database)
-		pStore := db.NewProjectStore(database, history)
+		pStore := db.NewProjectStore(database)
 		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
 
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 		tasks, err := store.ListByProject(p.ID, taskAll)
 		if err != nil {
 			return err
@@ -124,8 +122,7 @@ var taskRmCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 		err = store.Delete(types.TaskID(id))
 		if err != nil {
 			return err
@@ -152,8 +149,7 @@ var taskUpdateCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 
 		// Patch only the flags passed, so a parallel change to another field is kept.
 		updates := map[string]interface{}{}
@@ -194,8 +190,7 @@ var taskShowCmd = &cobra.Command{
 		}
 		defer database.Close()
 
-		history := db.NewHistoryStore(database)
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 		t, err := store.Get(types.TaskID(id))
 		if err != nil {
 			return err
@@ -231,14 +226,13 @@ var taskClearFinishedCmd = &cobra.Command{
 			return err
 		}
 
-		history := db.NewHistoryStore(database)
-		pStore := db.NewProjectStore(database, history)
+		pStore := db.NewProjectStore(database)
 		p, err := pStore.GetByKey(projectKey)
 		if err != nil {
 			return err
 		}
 
-		store := db.NewTaskStore(database, history)
+		store := db.NewTaskStore(database)
 		err = store.DeleteCompleted(p.ID)
 		if err != nil {
 			return err

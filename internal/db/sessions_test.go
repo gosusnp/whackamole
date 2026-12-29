@@ -28,11 +28,10 @@ func (s *SessionStoreTestSuite) SetupTest() {
 	database, err := Open(filepath.Join(s.T().TempDir(), "sessions.db"))
 	s.Require().NoError(err)
 	s.db = database
-	history := NewHistoryStore(database)
-	s.taskStore = NewTaskStore(database, history)
-	s.store = NewSessionStore(database, history)
+	s.taskStore = NewTaskStore(database)
+	s.store = NewSessionStore(database)
 
-	project, err := NewProjectStore(database, history).Create("Test Project", "myapp")
+	project, err := NewProjectStore(database).Create("Test Project", "myapp")
 	s.Require().NoError(err)
 	s.task, err = s.taskStore.Create(project.ID, "Task", "", "", "")
 	s.Require().NoError(err)
@@ -72,7 +71,7 @@ func (s *SessionStoreTestSuite) TestSameSessionRegistersAgain() {
 func (s *SessionStoreTestSuite) TestTakeoverIsRefused() {
 	_, err := s.store.Register(s.task.ID, types.RoleReviewer, "r1", "")
 	s.Require().NoError(err)
-	findings := NewFindingStore(s.db, NewHistoryStore(s.db))
+	findings := NewFindingStore(s.db)
 	f, err := findings.Add(s.task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", FromUser: true, SessionID: "r1"})
 	s.Require().NoError(err)
 	_, err = findings.Update(s.task.ID, f.ID, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "drop it?", SessionID: "r1"})

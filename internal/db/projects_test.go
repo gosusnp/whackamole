@@ -31,7 +31,7 @@ func (s *ProjectStoreTestSuite) SetupTest() {
 	s.NoError(err)
 	s.db = database
 	s.history = NewHistoryStore(database)
-	s.store = NewProjectStore(database, s.history)
+	s.store = NewProjectStore(database)
 }
 
 func (s *ProjectStoreTestSuite) TearDownTest() {

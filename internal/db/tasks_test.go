@@ -32,8 +32,8 @@ func (s *TaskStoreTestSuite) SetupTest() {
 	s.NoError(err)
 	s.db = database
 	s.history = NewHistoryStore(database)
-	s.projectStore = NewProjectStore(database, s.history)
-	s.taskStore = NewTaskStore(database, s.history)
+	s.projectStore = NewProjectStore(database)
+	s.taskStore = NewTaskStore(database)
 
 	// Create a project for the tasks
 	p, err := s.projectStore.Create("Test Project", "tp1")

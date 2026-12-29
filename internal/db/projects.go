@@ -18,12 +18,11 @@ const projectColumns = "id, name, key, created_at, updated_at, checker_auto_mode
 	"checker_sandbox IS NOT 0, checker_repo_settings IS 1, checker_docker_socket IS 1"
 
 type ProjectStore struct {
-	db      *sql.DB
-	history *HistoryStore
+	db *sql.DB
 }
 
-func NewProjectStore(db *sql.DB, history *HistoryStore) *ProjectStore {
-	return &ProjectStore{db: db, history: history}
+func NewProjectStore(db *sql.DB) *ProjectStore {
+	return &ProjectStore{db: db}
 }
 
 func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project, error) {
@@ -57,7 +56,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 		return nil, fmt.Errorf("failed to get last insert id: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "project", id, id, "create"); err != nil {
+	if err := addHistoryTx(tx, "project", id, id, "create"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -139,7 +138,7 @@ func (s *ProjectStore) Update(id types.ProjectID, name string, key types.Project
 		return nil, constraintError(fmt.Errorf("failed to update project: %w", err))
 	}
 
-	if err := s.history.AddUpdateTx(tx, "project", int64(id), int64(id), "update"); err != nil {
+	if err := addHistoryTx(tx, "project", int64(id), int64(id), "update"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -192,7 +191,7 @@ func (s *ProjectStore) setFlag(id types.ProjectID, query, what string, on bool) 
 		return nil, notFoundf("project not found with ID: %d", id)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "project", int64(id), int64(id), "update"); err != nil {
+	if err := addHistoryTx(tx, "project", int64(id), int64(id), "update"); err != nil {
 		return nil, fmt.Errorf("failed to add history: %w", err)
 	}
 
@@ -236,7 +235,7 @@ func (s *ProjectStore) Delete(id types.ProjectID) error {
 		return fmt.Errorf("failed to delete project: %w", err)
 	}
 
-	if err := s.history.AddUpdateTx(tx, "project", int64(id), int64(id), "delete"); err != nil {
+	if err := addHistoryTx(tx, "project", int64(id), int64(id), "delete"); err != nil {
 		return fmt.Errorf("failed to add history: %w", err)
 	}
 

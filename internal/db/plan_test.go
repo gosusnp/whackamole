@@ -31,15 +31,15 @@ func (s *PlanStoreTestSuite) SetupTest() {
 	s.Require().NoError(err)
 	s.db = database
 	s.history = NewHistoryStore(database)
-	s.tasks = NewTaskStore(database, s.history)
-	s.store = NewPlanStore(database, s.history)
+	s.tasks = NewTaskStore(database)
+	s.store = NewPlanStore(database)
 
-	project, err := NewProjectStore(database, s.history).Create("Test Project", "tp1")
+	project, err := NewProjectStore(database).Create("Test Project", "tp1")
 	s.Require().NoError(err)
 	s.task, err = s.tasks.Create(project.ID, "Task", "", "", "")
 	s.Require().NoError(err)
 
-	sessions := NewSessionStore(database, NewHistoryStore(database))
+	sessions := NewSessionStore(database)
 	_, err = sessions.Register(s.task.ID, types.RoleCoder, coderSession, "")
 	s.Require().NoError(err)
 	_, err = sessions.Register(s.task.ID, types.RoleReviewer, reviewerSession, "")
