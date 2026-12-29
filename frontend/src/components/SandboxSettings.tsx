@@ -39,6 +39,7 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
   const [saveError, setSaveError] = useState<{ at: string; message: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [dockerSocketChanged, setDockerSocketChanged] = useState(false);
   const inputs = {
     write: useRef<HTMLInputElement>(null),
     host: useRef<HTMLInputElement>(null),
@@ -53,6 +54,7 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
     setLoadError(false);
     setSaveError(null);
     setChanged(false);
+    setDockerSocketChanged(false);
     fetch(url)
       .then(async (res) => {
         if (!res.ok) throw new Error(`Failed to fetch the sandbox: ${res.status}`);
@@ -86,7 +88,8 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
         return false;
       }
       setSandbox((await res.json()) as Sandbox);
-      setChanged(true);
+      if (at === 'dockerSocket') setDockerSocketChanged(true);
+      else setChanged(true);
       return true;
     } catch (err) {
       console.error('Failed to change the sandbox', err);
@@ -115,7 +118,15 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
       </div>
     );
 
-  return (
+  // Why the Docker socket can never apply as things are set.
+  const dockerSocketInert =
+    sandbox &&
+    (!sandbox.enabled
+      ? "No effect while the sandbox is off, which already lets checkers' commands reach Docker."
+      : sandbox.dockerSocketUnsupported &&
+        `Checkers get no Docker access: ${sandbox.dockerSocketUnavailable}`);
+
+  const sandboxSection = (
     <Columns vertical gap={2}>
       <Heading level={3} noMargin className="heading-section">
         Checker sandbox
@@ -263,5 +274,71 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
         </>
       )}
     </Columns>
+  );
+
+  return (
+    <>
+      {sandboxSection}
+      {/* Its loading and load errors are the sandbox's, shown above. */}
+      {sandbox && !loadError && (
+        <Columns vertical gap={2}>
+          <Heading level={3} noMargin className="heading-section">
+            Docker socket
+          </Heading>
+          <Text small muted>
+            Lets sandboxed checkers use the Docker socket, for tests that start containers, such as
+            with testcontainers. macOS only.
+          </Text>
+          <div>
+            <ToggleGroup
+              items={ON_OFF}
+              value={sandbox.dockerSocket ? 'on' : 'off'}
+              label="Docker socket"
+              disabled={pending}
+              onValueChange={(next) =>
+                change('dockerSocket', 'PUT', url, { dockerSocket: next === 'on' })
+              }
+            />
+          </div>
+          {!sandbox.dockerSocket ? (
+            <Text small muted>
+              Code run by checkers can then get full access to your user account and the network.
+              With auto mode on too, only Claude Code's classifier stands between a misled checker
+              and your account.
+            </Text>
+          ) : dockerSocketInert ? (
+            <Text small muted>
+              {dockerSocketInert}
+            </Text>
+          ) : (
+            // A missing socket may appear later, so the warning stays beside the reason.
+            <div role="alert">
+              <Text small className="text-danger">
+                Warning: code run by checkers can get full access to your user account and the
+                network. With auto mode on too, only Claude Code's classifier stands between a
+                misled checker and your account.
+              </Text>
+              {sandbox.dockerSocketUnavailable && (
+                <Text small className="text-danger">
+                  Checkers get no Docker access now: {sandbox.dockerSocketUnavailable}
+                </Text>
+              )}
+            </div>
+          )}
+          {alertAt('dockerSocket')}
+          {/* Always present, so that screen readers hear it change. */}
+          <Text
+            small
+            muted
+            role="status"
+            className={dockerSocketChanged ? undefined : 'visually-hidden'}
+          >
+            {dockerSocketChanged
+              ? 'Running checkers keep their old sandbox settings until stopped and woken.'
+              : ''}
+          </Text>
+        </Columns>
+      )}
+    </>
   );
 }

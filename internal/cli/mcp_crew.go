@@ -121,8 +121,9 @@ const deniedGitOutput = "Bash(git * --output*)"
 // the git subcommands of checkerDeniedGit, git's --output and the whack CLI. A
 // deny beats any allow rule of the user or the project. Files outside the
 // project, such as temporary ones, are left to the usual rules. A sandboxed one
-// is kept from editing by a hook instead, and its commands are confined.
-func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand, sandbox types.Sandbox) (string, error) {
+// is kept from editing by a hook instead, and its commands are confined. socket
+// is the Docker socket it may use, if any.
+func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand, sandbox types.Sandbox, socket string) (string, error) {
 	var deny []string
 	if !sandbox.Enabled {
 		for _, dir := range projectDirs(ctx, cwd) {
@@ -137,6 +138,11 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	}
 	for _, prefix := range checkerDeniedGitAttached {
 		deny = append(deny, attachedRules(prefix)...)
+	}
+
+	// With the socket, only the code under test is meant to use Docker.
+	if sandbox.Enabled && sandbox.DockerSocket {
+		deny = append(deny, "Bash(docker *)", "Bash(docker-compose *)")
 	}
 
 	allow := slices.Clone(checkerTools)
@@ -163,7 +169,7 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	}
 	all := map[string]any{"permissions": permissions}
 	if sandbox.Enabled {
-		restrictInSandbox(all, sandbox)
+		restrictInSandbox(all, sandbox, socket)
 	}
 	settings, err := json.Marshal(all)
 	if err != nil {
@@ -633,7 +639,20 @@ func roleFlags(ctx context.Context, grantor grantor, taskID types.TaskID, role t
 			return nil, "", fmt.Errorf("not started: %w. Tell the user", err)
 		}
 	}
-	settings, err := checkerSettings(ctx, cwd, role, given.commands, given.sandbox)
+	var socket string
+	if given.sandbox.Enabled && given.sandbox.DockerSocket {
+		writable := instructionDirs(ctx, cwd)
+		for _, dir := range given.sandbox.WriteDirs {
+			writable = append(writable, string(dir))
+		}
+		if socket, err = checkerSocket(writable); err != nil {
+			note += fmt.Sprintf(" The Docker socket is on, but the checker has no Docker access: %v. Tell the user.", err)
+			if !errors.Is(err, errNotMacOS) {
+				note += " To get access once that is fixed, they stop it (from `claude agents`), then you call open_crew again."
+			}
+		}
+	}
+	settings, err := checkerSettings(ctx, cwd, role, given.commands, given.sandbox, socket)
 	if err != nil {
 		return nil, "", err
 	}

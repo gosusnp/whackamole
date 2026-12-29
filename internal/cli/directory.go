@@ -25,7 +25,7 @@ project unless told otherwise. Where several projects list directories, the
 nearest one wins. If several list the same one, whack commands there need -p and
 agents are told to ask.
 
-The project's commands, auto checker mode and sandbox settings apply there too.
+The project's commands, auto checker mode, Docker socket and sandbox settings apply there too.
 Elsewhere a crew starts without them, whichever project its task is in. A git worktree outside
 a listed directory is not covered: add it too.
 
@@ -50,7 +50,7 @@ var projectDirAddCmd = &cobra.Command{
 			fmt.Fprintf(cmd.OutOrStdout(), "Added to %s: %s\n", p.Key, printableLine(string(added)))
 			printAddedUse(cmd.OutOrStdout(), database, p.Key, added)
 			fmt.Fprintln(cmd.OutOrStdout(), "Checkers started or woken from now on in it, or in a directory inside it, "+
-				"get the project's commands, checker mode and sandbox settings.")
+				"get the project's commands, checker mode, Docker socket and sandbox settings.")
 			return nil
 		})
 	},
@@ -67,7 +67,7 @@ var projectDirListCmd = &cobra.Command{
 				return err
 			}
 			if len(paths) == 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "No directories for %s: no directory uses it by default, and its commands, auto mode and sandbox settings apply nowhere.\n", p.Key)
+				fmt.Fprintf(cmd.OutOrStdout(), "No directories for %s: no directory uses it by default, and its commands, auto mode, Docker socket and sandbox settings apply nowhere.\n", p.Key)
 				return nil
 			}
 			for _, path := range paths {

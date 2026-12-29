@@ -28,5 +28,8 @@ type InvalidEntry struct {
 type Sandbox struct {
 	Enabled      bool `json:"enabled"`
 	RepoSettings bool `json:"repoSettings"`
+	// DockerSocket is set apart from the entries, as it lifts the sandbox for
+	// whatever uses Docker.
+	DockerSocket bool `json:"dockerSocket"`
 	SandboxEntries
 }

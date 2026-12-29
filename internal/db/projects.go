@@ -15,7 +15,7 @@ import (
 // projectColumns reads each flag as its safer value unless it is exactly the
 // other one: the sandbox is off only if 0, the rest on only if 1.
 const projectColumns = "id, name, key, created_at, updated_at, checker_auto_mode IS 1, " +
-	"checker_sandbox IS NOT 0, checker_repo_settings IS 1"
+	"checker_sandbox IS NOT 0, checker_repo_settings IS 1, checker_docker_socket IS 1"
 
 type ProjectStore struct {
 	db      *sql.DB
@@ -71,7 +71,7 @@ func (s *ProjectStore) Create(name string, key types.ProjectKey) (*types.Project
 func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 	var p types.Project
 	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE id = ?", id).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings)
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings, &p.CheckerDockerSocket)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with ID: %d", id)
@@ -84,7 +84,7 @@ func (s *ProjectStore) Get(id types.ProjectID) (*types.Project, error) {
 func (s *ProjectStore) GetByKey(key types.ProjectKey) (*types.Project, error) {
 	var p types.Project
 	err := s.db.QueryRow("SELECT "+projectColumns+" FROM projects WHERE key = ?", key).
-		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings)
+		Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings, &p.CheckerDockerSocket)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, notFoundf("project not found with key: %s", key)
@@ -104,7 +104,7 @@ func (s *ProjectStore) List() ([]types.Project, error) {
 	var projects []types.Project
 	for rows.Next() {
 		var p types.Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Key, &p.CreatedAt, &p.UpdatedAt, &p.CheckerAutoMode, &p.CheckerSandbox, &p.CheckerRepoSettings, &p.CheckerDockerSocket); err != nil {
 			return nil, fmt.Errorf("failed to scan project: %w", err)
 		}
 		projects = append(projects, p)
@@ -165,6 +165,12 @@ func (s *ProjectStore) SetCheckerSandbox(id types.ProjectID, on bool) (*types.Pr
 // Claude Code settings.
 func (s *ProjectStore) SetCheckerRepoSettings(id types.ProjectID, on bool) (*types.Project, error) {
 	return s.setFlag(id, "UPDATE projects SET checker_repo_settings = ? WHERE id = ?", "repository settings flag", on)
+}
+
+// SetCheckerDockerSocket sets whether sandboxed checkers get the Docker
+// socket.
+func (s *ProjectStore) SetCheckerDockerSocket(id types.ProjectID, on bool) (*types.Project, error) {
+	return s.setFlag(id, "UPDATE projects SET checker_docker_socket = ? WHERE id = ?", "Docker socket flag", on)
 }
 
 func (s *ProjectStore) setFlag(id types.ProjectID, query, what string, on bool) (*types.Project, error) {

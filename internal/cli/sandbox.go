@@ -5,6 +5,7 @@ package cli
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -52,6 +53,13 @@ var projectSandboxShowCmd = &cobra.Command{
 			} else {
 				fmt.Fprintln(out, "Repository settings: loaded, as the sandbox is off")
 			}
+			if p.CheckerSandbox && p.CheckerDockerSocket {
+				if _, err := findDockerSocket(); err != nil {
+					fmt.Fprintf(out, "Docker socket: not available: %v\n", err)
+				} else {
+					fmt.Fprintln(out, "Docker socket: allowed")
+				}
+			}
 			if len(entries.WriteDirs)+len(entries.Hosts)+len(entries.Env) == 0 {
 				fmt.Fprintln(out, "Added: nothing")
 			}
@@ -80,7 +88,8 @@ func sandboxSwitchCmd(on bool) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
 				store := db.NewProjectStore(database, db.NewHistoryStore(database))
-				if _, err := store.SetCheckerSandbox(p.ID, on); err != nil {
+				p, err := store.SetCheckerSandbox(p.ID, on)
+				if err != nil {
 					return err
 				}
 				out := cmd.OutOrStdout()
@@ -90,9 +99,15 @@ func sandboxSwitchCmd(on bool) *cobra.Command {
 				} else if err := checkSandbox(); err != nil {
 					fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
 				}
+				// The sandbox coming on brings a Docker socket set earlier with it.
+				socket := on && p.CheckerDockerSocket
+				if socket {
+					warnDockerSocket(out, p)
+					noteDockerSocket(out, p)
+				}
 				fmt.Fprintln(out, sandboxAppliesNext)
-				// On is what checkers get anywhere.
-				if on {
+				// On is what checkers get anywhere, unless there is a socket.
+				if on && !socket {
 					return nil
 				}
 				return noteNoSandboxDirectory(out, database, p)
@@ -130,6 +145,83 @@ sandbox and change what it allows.`,
 			return noteNoSandboxDirectory(out, database, p)
 		})
 	},
+}
+
+var projectDockerSocketCmd = &cobra.Command{
+	Use:   "docker-socket <key> [on|off]",
+	Short: "Let sandboxed checkers use the Docker socket, as testcontainers needs",
+	Long: `Give a project's sandboxed checkers the Docker socket, so that tests can
+start containers, such as with testcontainers. It is off by default. Without a
+value, show the setting.
+
+With it on, code run by checkers can get full access to your user account and
+the network, through Docker. Checkers are denied the docker command, which does
+not limit that code.
+
+macOS only. It applies in the project's allowed directories, to checkers started
+or woken afterwards.`,
+	Args: cobra.RangeArgs(1, 2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 2 && args[1] != "on" && args[1] != "off" {
+			return fmt.Errorf("invalid choice %q: expected on or off", args[1])
+		}
+		return withProject(cmd, args[0], func(database *sql.DB, p *types.Project) error {
+			out := cmd.OutOrStdout()
+			if len(args) == 1 {
+				fmt.Fprintf(out, "Docker socket for %s checkers: %s\n", p.Key, onOff(p.CheckerDockerSocket))
+				if !p.CheckerDockerSocket {
+					return nil
+				}
+				noteDockerSocket(out, p)
+				return noteNoSandboxDirectory(out, database, p)
+			}
+			on := args[1] == "on"
+			store := db.NewProjectStore(database, db.NewHistoryStore(database))
+			p, err := store.SetCheckerDockerSocket(p.ID, on)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Docker socket for %s checkers: %s\n", p.Key, onOff(on))
+			if !on {
+				fmt.Fprintln(out, "Running checkers keep the Docker socket until stopped and woken.")
+				return nil
+			}
+			warnDockerSocket(out, p)
+			noteDockerSocket(out, p)
+			fmt.Fprintln(out, sandboxAppliesNext)
+			return noteNoSandboxDirectory(out, database, p)
+		})
+	},
+}
+
+// autoWithDockerSocket is said when a project has both.
+const autoWithDockerSocket = "With auto mode on too, only Claude Code's classifier stands between a misled checker and your account."
+
+// dockerSocketCanApply reports whether p's checkers could get the Docker
+// socket. A socket that is only missing may appear later.
+func dockerSocketCanApply(p *types.Project) bool {
+	_, err := findDockerSocket()
+	return p.CheckerSandbox && !errors.Is(err, errNotMacOS)
+}
+
+// warnDockerSocket says what the socket opens, unless it can never apply to p.
+func warnDockerSocket(out io.Writer, p *types.Project) {
+	if !dockerSocketCanApply(p) {
+		return
+	}
+	fmt.Fprintln(out, "Warning: code run by checkers can now get full access to your user account and the network, through the Docker socket.")
+	if p.CheckerAutoMode {
+		fmt.Fprintln(out, autoWithDockerSocket)
+	}
+}
+
+// noteDockerSocket says why the socket, turned on, has no effect.
+func noteDockerSocket(out io.Writer, p *types.Project) {
+	if !p.CheckerSandbox {
+		fmt.Fprintln(out, "No effect while the sandbox is off, which already lets checkers' commands reach Docker.")
+	} else if _, err := findDockerSocket(); err != nil {
+		fmt.Fprintf(out, "Checkers get no Docker access: %v\n", err)
+	}
 }
 
 var projectSandboxAddCmd = &cobra.Command{
@@ -272,7 +364,7 @@ func loadedOrIgnored(load bool) string {
 }
 
 func init() {
-	projectCmd.AddCommand(projectSandboxCmd)
+	projectCmd.AddCommand(projectSandboxCmd, projectDockerSocketCmd)
 	projectSandboxCmd.AddCommand(projectSandboxShowCmd, sandboxSwitchCmd(true), sandboxSwitchCmd(false),
 		projectSandboxRepoCmd, projectSandboxAddCmd, projectSandboxRmCmd)
 

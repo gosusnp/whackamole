@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -36,13 +37,63 @@ var checkSandbox = func() error {
 	}
 }
 
+// dockerSocketPath is the only place the socket is looked for. DOCKER_HOST and
+// docker contexts are not read, as a repository can set them.
+const dockerSocketPath = "/var/run/docker.sock"
+
+// errNotMacOS is why no other system gets the socket: nothing the user can fix.
+var errNotMacOS = errors.New("the Docker socket option works on macOS only")
+
+// findDockerSocket returns the socket checkers are given, or why there is none.
+// A variable, as tests run without Docker.
+var findDockerSocket = func() (string, error) {
+	return resolveSocket(runtime.GOOS, dockerSocketPath)
+}
+
+// resolveSocket returns the socket path leads to, as the sandbox matches the
+// real path. Anything but a socket is refused: a directory would allow every
+// socket under it.
+func resolveSocket(goos, path string) (string, error) {
+	if goos != "darwin" {
+		return "", errNotMacOS
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("no Docker socket at %s: is Docker running, and providing that socket?", path)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("cannot read the Docker socket: %w", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return "", fmt.Errorf("%q is not a socket", resolved)
+	}
+	return resolved, nil
+}
+
+// checkerSocket is findDockerSocket for a checker that can write dirs. A socket in
+// one of them is refused: sandboxed code could point it at another.
+func checkerSocket(dirs []string) (string, error) {
+	socket, err := findDockerSocket()
+	if err != nil {
+		return "", err
+	}
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && holds(info, socket) {
+			return "", fmt.Errorf("the Docker socket %q is in %q, which checkers can write", socket, dir)
+		}
+	}
+	return socket, nil
+}
+
 // editHook blocks a sandboxed checker's edit tools, on any file. A permission
 // rule would not do: Claude Code also applies Edit rules to the sandbox, which
 // would stop builds writing in the checkout. Only 2 blocks the tool call.
 const editHook = "echo 'Checkers do not change files with their edit tools.' >&2; exit 2"
 
 // restrictInSandbox adds to settings what confines a checker working in cwd.
-func restrictInSandbox(settings map[string]any, sandbox types.Sandbox) {
+// socket is the Docker socket it may use, if any.
+func restrictInSandbox(settings map[string]any, sandbox types.Sandbox, socket string) {
 	// Another settings file must not turn the hook off.
 	settings["disableAllHooks"] = false
 	settings["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{
@@ -58,6 +109,9 @@ func restrictInSandbox(settings map[string]any, sandbox types.Sandbox) {
 		"strictAllowlist":     true,
 		"allowedDomains":      append([]string{}, sandbox.Hosts...),
 	}
+	if socket != "" {
+		network["allowUnixSockets"] = []string{socket}
+	}
 	// Set even where it is the default: other settings files are merged in.
 	settings["sandbox"] = map[string]any{
 		"enabled":                  true,
@@ -71,6 +125,12 @@ func restrictInSandbox(settings map[string]any, sandbox types.Sandbox) {
 	env := map[string]string{}
 	for _, v := range sandbox.Env {
 		env[v.Name] = v.Value
+	}
+	if socket != "" {
+		// After the project's variables, so that they cannot point elsewhere.
+		env["DOCKER_HOST"] = "unix://" + socket
+		// The path inside Docker's machine, for testcontainers' cleanup.
+		env["TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE"] = dockerSocketPath
 	}
 	if !sandbox.RepoSettings {
 		// Leaving out the project's settings leaves out its CLAUDE.md too.

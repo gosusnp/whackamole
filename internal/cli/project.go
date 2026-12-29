@@ -134,6 +134,7 @@ var projectShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "Updated At:\t%s\n", p.UpdatedAt.Format("2006-01-02 15:04:05"))
 		fmt.Fprintf(w, "Checker Mode:\t%s\n", checkerMode(p.CheckerAutoMode))
 		fmt.Fprintf(w, "Checker Sandbox:\t%s\n", onOff(p.CheckerSandbox))
+		fmt.Fprintf(w, "Checker Docker Socket:\t%s\n", onOff(p.CheckerDockerSocket))
 		paths, err := db.NewDirectoryStore(database).List(p.ID)
 		if err != nil {
 			return err
@@ -190,6 +191,9 @@ woken afterwards. auto applies only in the project's allowed directories: see
 			if args[1] == "auto" {
 				fmt.Fprintf(out, "Checkers of %s now use auto mode: Claude Code approves or blocks their actions instead of asking you.\n", p.Key)
 				fmt.Fprintln(out, "This applies to checkers started or woken from now on, in the project's allowed directories.")
+				if p.CheckerDockerSocket && dockerSocketCanApply(p) {
+					fmt.Fprintln(out, autoWithDockerSocket)
+				}
 				return warnNoDirectory(out, database, p)
 			}
 			fmt.Fprintf(out, "Checkers of %s now ask before anything not already allowed.\n", p.Key)

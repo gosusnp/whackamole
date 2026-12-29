@@ -4,12 +4,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/preact';
 import { SandboxSettings } from './SandboxSettings';
 
 const sandbox = {
   enabled: true,
   repoSettings: false,
+  dockerSocket: false,
   writeDirs: [],
   hosts: [],
   env: [],
@@ -92,12 +93,59 @@ describe('SandboxSettings', () => {
     mockFetch.mockResolvedValueOnce(ok({ ...sandbox, enabled: false }));
     render(<SandboxSettings projectId={3} open />);
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Off' }));
+    const group = await screen.findByRole('group', { name: 'Sandbox' });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Off' }));
 
     await waitFor(() => expect(screen.getByText(/unsandboxed/)).toBeInTheDocument());
     expect(mockFetch).toHaveBeenLastCalledWith(
       '/api/projects/3/sandbox',
       expect.objectContaining({ method: 'PUT', body: '{"enabled":false}' }),
     );
+  });
+
+  it('turns the Docker socket on, and warns of what it opens', async () => {
+    mockFetch.mockResolvedValueOnce(ok(sandbox));
+    mockFetch.mockResolvedValueOnce(ok({ ...sandbox, dockerSocket: true }));
+    render(<SandboxSettings projectId={3} open />);
+
+    // The risk is shown before it is taken.
+    await screen.findByText(/can then get full access/);
+    const group = screen.getByRole('group', { name: 'Docker socket' });
+    fireEvent.click(within(group).getByText('On'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Warning: code run by checkers');
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      '/api/projects/3/sandbox',
+      expect.objectContaining({ method: 'PUT', body: '{"dockerSocket":true}' }),
+    );
+  });
+
+  it('keeps the warning while Docker is unavailable', async () => {
+    const dockerSocketUnavailable = 'no Docker socket';
+    mockFetch.mockResolvedValueOnce(
+      ok({ ...sandbox, dockerSocket: true, dockerSocketUnavailable }),
+    );
+    render(<SandboxSettings projectId={3} open />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('full access to your user account');
+    expect(alert).toHaveTextContent('no Docker access now: no Docker socket');
+  });
+
+  it('says why the Docker socket can never apply', async () => {
+    mockFetch.mockResolvedValueOnce(
+      ok({
+        ...sandbox,
+        dockerSocket: true,
+        dockerSocketUnavailable: 'the Docker socket option works on macOS only',
+        dockerSocketUnsupported: true,
+      }),
+    );
+    render(<SandboxSettings projectId={3} open />);
+
+    expect(await screen.findByText(/works on macOS only$/)).toHaveTextContent(
+      'Checkers get no Docker access',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

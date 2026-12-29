@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -62,7 +63,7 @@ func (g grantor) forTask(taskID types.TaskID, role types.Role, dir string) (gran
 		// Outside them the project cannot loosen the sandbox, nor turn it off.
 		given := grants{project: project.Key, sandbox: types.Sandbox{Enabled: true}}
 		auto := project.CheckerAutoMode && checker
-		loosened := checker && (!project.CheckerSandbox || project.CheckerRepoSettings ||
+		loosened := checker && (!project.CheckerSandbox || project.CheckerRepoSettings || project.CheckerDockerSocket ||
 			len(entries.WriteDirs)+len(entries.Hosts)+len(entries.Env) > 0)
 		if len(commands)+len(invalid) > 0 || auto || loosened {
 			given.withheld = withheldNote(project.Key, dir)
@@ -73,6 +74,7 @@ func (g grantor) forTask(taskID types.TaskID, role types.Role, dir string) (gran
 	given := grants{project: project.Key, commands: commands, auto: project.CheckerAutoMode, sandbox: types.Sandbox{
 		Enabled:        project.CheckerSandbox,
 		RepoSettings:   project.CheckerRepoSettings,
+		DockerSocket:   project.CheckerDockerSocket,
 		SandboxEntries: entries,
 	}}
 	var notes []string
@@ -123,15 +125,32 @@ func (g grants) sandboxSummary() string {
 	fmt.Fprintf(&b, "Sandbox of project %s: on. Repository settings %s. Added:\n", g.project, loadedOrIgnored(g.sandbox.RepoSettings))
 	printSandboxEntries(&b, g.sandbox.SandboxEntries)
 	if len(g.sandbox.WriteDirs)+len(g.sandbox.Hosts)+len(g.sandbox.Env) == 0 {
-		b.WriteString("  nothing")
+		b.WriteString("  nothing\n")
 	}
+	b.WriteString(g.dockerSocketSummary())
 	return b.String()
+}
+
+// dockerSocketSummary says whether the checker a doctor brings in gets Docker.
+func (g grants) dockerSocketSummary() string {
+	_, err := findDockerSocket()
+	switch {
+	case g.sandbox.DockerSocket && err != nil:
+		return fmt.Sprintf("Docker socket: on, but checkers get no Docker access: %v.", err)
+	case g.sandbox.DockerSocket:
+		return "Docker socket: on. Checkers are given it if it is usable, and `docker` commands are denied."
+	case errors.Is(err, errNotMacOS):
+		return fmt.Sprintf("Docker socket: off, and not available here: %v.", err)
+	}
+	return fmt.Sprintf("Docker socket: off. If a command needs Docker, the user can turn it on with "+
+		"`whack project docker-socket %s on`, which lets code run by checkers get full access to the "+
+		"user's account and the network.", g.project)
 }
 
 // withheldNote tells an agent that dir is not allowed and how the user can
 // allow it. It is the same for every role, so that it can be said once.
 func withheldNote(key types.ProjectKey, dir string) string {
-	note := fmt.Sprintf("Not applied: the project's commands, auto mode and sandbox settings, as %q is not an allowed directory of project %s. "+
+	note := fmt.Sprintf("Not applied: the project's commands, auto mode, Docker socket and sandbox settings, as %q is not an allowed directory of project %s. "+
 		"Tell the user (a checker tells whoever brought it in). ", dir, key)
 	// Quoting for a shell keeps a newline, which would add lines to what agents
 	// read. Such a directory cannot be allowed anyway.

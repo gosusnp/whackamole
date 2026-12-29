@@ -39,6 +39,9 @@ type Project struct {
 	// CheckerRepoSettings lets sandboxed checkers load the repository's Claude
 	// Code settings.
 	CheckerRepoSettings bool `json:"checkerRepoSettings"`
+	// CheckerDockerSocket gives sandboxed checkers the Docker socket, which
+	// lets the code they run get past the sandbox.
+	CheckerDockerSocket bool `json:"checkerDockerSocket"`
 }
 
 // DirectoryPath is the absolute path of a directory allowed for a project.

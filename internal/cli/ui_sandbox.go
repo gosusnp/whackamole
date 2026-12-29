@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gosusnp/whackamole/internal/db"
@@ -18,6 +19,10 @@ type sandboxResponse struct {
 	Invalid []types.InvalidEntry `json:"invalid"`
 	// Unavailable says why checkers cannot be sandboxed on this machine.
 	Unavailable string `json:"unavailable,omitempty"`
+	// DockerSocketUnavailable says why checkers cannot get the Docker socket.
+	DockerSocketUnavailable string `json:"dockerSocketUnavailable,omitempty"`
+	// DockerSocketUnsupported is set where that can never change.
+	DockerSocketUnsupported bool `json:"dockerSocketUnsupported,omitempty"`
 }
 
 // registerSandboxHandlers serves the sandbox of a project's checkers. Like the
@@ -32,12 +37,17 @@ func registerSandboxHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 			return
 		}
 		response := sandboxResponse{
-			Sandbox:  types.Sandbox{Enabled: p.CheckerSandbox, RepoSettings: p.CheckerRepoSettings, SandboxEntries: entries},
+			Sandbox: types.Sandbox{Enabled: p.CheckerSandbox, RepoSettings: p.CheckerRepoSettings,
+				DockerSocket: p.CheckerDockerSocket, SandboxEntries: entries},
 			Warnings: append([]string{}, db.SandboxWarnings(entries, dbPath)...),
 			Invalid:  invalid,
 		}
 		if err := checkSandbox(); err != nil {
 			response.Unavailable = err.Error()
+		}
+		if _, err := findDockerSocket(); err != nil {
+			response.DockerSocketUnavailable = err.Error()
+			response.DockerSocketUnsupported = errors.Is(err, errNotMacOS)
 		}
 		writeJSON(w, status, response)
 	}
@@ -56,20 +66,30 @@ func registerSandboxHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 		var body struct {
 			Enabled      *bool `json:"enabled"`
 			RepoSettings *bool `json:"repoSettings"`
+			DockerSocket *bool `json:"dockerSocket"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
 		// One at a time, so that a failure cannot leave half a change.
-		if (body.Enabled == nil) == (body.RepoSettings == nil) {
-			http.Error(w, "one of enabled and repoSettings is required", http.StatusBadRequest)
+		given := 0
+		for _, v := range []*bool{body.Enabled, body.RepoSettings, body.DockerSocket} {
+			if v != nil {
+				given++
+			}
+		}
+		if given != 1 {
+			http.Error(w, "one of enabled, repoSettings and dockerSocket is required", http.StatusBadRequest)
 			return
 		}
 		var err error
-		if body.Enabled != nil {
+		switch {
+		case body.Enabled != nil:
 			p, err = projects.SetCheckerSandbox(p.ID, *body.Enabled)
-		} else {
+		case body.RepoSettings != nil:
 			p, err = projects.SetCheckerRepoSettings(p.ID, *body.RepoSettings)
+		default:
+			p, err = projects.SetCheckerDockerSocket(p.ID, *body.DockerSocket)
 		}
 		if err != nil {
 			writeError(w, err)

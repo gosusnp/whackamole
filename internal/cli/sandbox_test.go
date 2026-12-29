@@ -25,7 +25,7 @@ func TestSandboxedCheckerSettings(t *testing.T) {
 	dir := t.TempDir()
 
 	parse := func(sandbox types.Sandbox) map[string]any {
-		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox)
+		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
 		require.NoError(t, err)
 		var settings map[string]any
 		require.NoError(t, json.Unmarshal([]byte(raw), &settings))
@@ -197,7 +197,7 @@ func TestCheckerSettingsCopiesTheRepositorysRules(t *testing.T) {
 	write("settings.local.json", `{"permissions": {"deny": ["WebFetch", "Read(./.env)"]}}`)
 
 	rules := func(sandbox types.Sandbox) (allow, deny, ask []string) {
-		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox)
+		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
 		require.NoError(t, err)
 		var settings struct {
 			Permissions struct{ Allow, Deny, Ask []string }
@@ -228,11 +228,11 @@ func TestCheckerSettingsCopiesTheRepositorysRules(t *testing.T) {
 	// Nothing but a regular file is read.
 	require.NoError(t, os.Remove(filepath.Join(dir, ".claude", "settings.json")))
 	require.NoError(t, os.Symlink(os.DevNull, filepath.Join(dir, ".claude", "settings.json")))
-	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true})
+	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
 	assert.ErrorContains(t, err, "not a regular file")
 	require.NoError(t, os.Remove(filepath.Join(dir, ".claude", "settings.json")))
 
 	write("settings.json", `{`)
-	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true})
+	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
 	assert.ErrorContains(t, err, "cannot read the deny rules")
 }

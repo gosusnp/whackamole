@@ -74,6 +74,7 @@ export interface TaskEvent {
 export interface Sandbox {
   enabled: boolean;
   repoSettings: boolean;
+  dockerSocket: boolean;
   writeDirs: string[];
   hosts: string[];
   env: { name: string; value: string }[];
@@ -83,6 +84,10 @@ export interface Sandbox {
   invalid: { kind: 'write' | 'host' | 'env'; name: string; reason: string }[];
   /** Why checkers cannot be sandboxed on this machine. */
   unavailable?: string;
+  /** Why checkers cannot get the Docker socket. */
+  dockerSocketUnavailable?: string;
+  /** Set where that can never change. */
+  dockerSocketUnsupported?: boolean;
 }
 
 export interface History {

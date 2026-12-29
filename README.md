@@ -84,7 +84,7 @@ The UI has no authentication, so it is only reachable from this machine, at `loc
 
 In Claude Code, the agent working on a task can start background sessions, called checkers, to check its work: a reviewer, and `ux`, `security`, `architect` or `prompt` specialists. They record **findings**, which the coding agent fixes or declines. You are asked about the bigger decisions. In the web UI, a task's **Plan** tab shows the coding agent's steps, who it consulted and who is to review. Its **Sessions** tab lists who holds each role, with their session IDs.
 
-A project's [commands](#-project-commands), `auto` mode and [sandbox settings](#-checker-sandbox) apply only in the directories you allow for it, and the directories inside them:
+A project's [commands](#-project-commands), `auto` mode, [Docker socket](#docker-socket) and [sandbox settings](#-checker-sandbox) apply only in the directories you allow for it, and the directories inside them:
 
 ```bash
 whack project dir add myapp             # the current directory
@@ -160,6 +160,16 @@ The web UI does the same under **Crew settings**. Sandboxed checkers ignore the 
 To find what your checks need, tell an agent: "Make a task to set up the checker sandbox, and register as its doctor." It has a checker run your commands, and proposes what to add. With none listed, it first suggests some from your repository: check them before adding them, as checkers run them without asking. You apply what it proposes. Keep that task for the sandbox, apart from the work.
 
 **Upgrading:** the sandbox is on for existing projects too, so checks that passed may now fail, and checkers no longer start on native Windows, or on Linux without `bubblewrap` and `socat`. Run the doctor, or `whack project sandbox off <key>`. Checkers also stop getting the repository's hooks: see above. Older versions can't open the database once this one has, so back it up first if you may go back.
+
+#### Docker socket
+
+Sandboxed checkers cannot reach Docker, so tests that start containers, such as with testcontainers, fail. On macOS, you can give them the Docker socket (`/var/run/docker.sock`):
+
+```bash
+whack project docker-socket myapp on    # or off
+```
+
+**Code run by checkers can then get full access to your user account and the network**, so the sandbox no longer contains it. Checkers are denied the `docker` command, which does not limit that code. It is off by default, and also under **Crew settings**.
 
 ---
 

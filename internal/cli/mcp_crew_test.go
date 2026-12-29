@@ -213,7 +213,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Equal(t, []types.TaskAgent{{Role: types.RoleReviewer, Review: types.ReviewAsked}}, f.agents())
 
 		calls := read(f, "calls")
-		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil, types.Sandbox{})
+		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
@@ -465,7 +465,7 @@ func TestOpenCrew(t *testing.T) {
 		// The crew still starts, and the user is told once how to allow it.
 		text, isError := f.open("coder-session", "reviewer", "ux")
 		require.False(t, isError, text)
-		assert.Equal(t, 1, strings.Count(text, "Not applied: the project's commands, auto mode and sandbox settings"), text)
+		assert.Equal(t, 1, strings.Count(text, "Not applied: the project's commands, auto mode, Docker socket and sandbox settings"), text)
 		assert.Contains(t, text, "`whack project dir add 'p1' '"+f.dir+"'`")
 		assert.NotContains(t, text, "asked to run in auto mode")
 		calls := read(f, "calls")
@@ -479,7 +479,7 @@ func TestOpenCrew(t *testing.T) {
 		result, err := registerSessionHandler(f.sessions, testGrantor(f.database), callerSession{id: "coder-session", cwd: f.dir})(t.Context(), req)
 		require.NoError(t, err)
 		registered := result.Content[0].(mcp.TextContent).Text
-		assert.Contains(t, registered, "Not applied: the project's commands, auto mode and sandbox settings, as")
+		assert.Contains(t, registered, "Not applied: the project's commands, auto mode, Docker socket and sandbox settings, as")
 		assert.NotContains(t, registered, "All checks")
 	})
 
@@ -614,7 +614,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Equal(t, `reviewer: woken, message "p1-1-reviewer"`, text)
-		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil, types.Sandbox{})
+		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--permission-mode\ndefault\n--settings\n"+settings+"\n", read(f, "calls"))
 		resolved, err := filepath.EvalSymlinks(own)
@@ -860,7 +860,7 @@ func TestOpenCrew(t *testing.T) {
 
 func TestCheckerSettings(t *testing.T) {
 	rules := func(t *testing.T, cwd string) (allow, deny []string) {
-		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil, types.Sandbox{})
+		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }
@@ -880,7 +880,7 @@ func TestCheckerSettings(t *testing.T) {
 
 	t.Run("pre-approves web search for security only", func(t *testing.T) {
 		for _, role := range types.CheckerRoles {
-			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil, types.Sandbox{})
+			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil, types.Sandbox{}, "")
 			require.NoError(t, err)
 			assert.Equal(t, role == types.RoleSecurity, strings.Contains(settings, `"WebSearch"`), role)
 			assert.NotContains(t, settings, "WebFetch")

@@ -9,6 +9,7 @@ You find what the project's commands need to pass in the checkers' sandbox. You 
 **The sandbox**
 - Commands can write in the working and temporary directories and reach this machine, and no other host.
 - Only write directories, hosts and variables can be added. If none of them fixes a block, report it. Do not suggest turning the sandbox off or loading repository settings.
+- A blocked Docker socket needs the project's Docker socket setting, not an entry. If the sandbox below says it is off, tell the user its risk and give its command, apart from `sandbox add`; if it says on, report why the checker has no access. It works on macOS only, and the checker still cannot run `docker` itself.
 
 **Diagnose**
 - If the sandbox below is not applied, tell the user and stop: they may need to allow the directory.
