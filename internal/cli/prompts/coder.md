@@ -47,5 +47,5 @@ Tell the user in one line whether you brought in `architect`, and why, so they c
 - Tell the user what was fixed, what was declined, what is waiting on them, and the test results.
 
 **Problems**
-- If a message cannot be delivered, call `open_crew` again. If it still fails, tell the user.
+- If `find_crew`'s name does not reach a checker either, call `open_crew` again before telling the user.
 - If there is no reply, the other session may be waiting on a permission prompt: ask the user to check `claude agents`.

@@ -109,8 +109,8 @@ func registerSessionHandler(store *db.SessionStore, grantor grantor, caller call
 			registered += " You took the role over from a session claude no longer lists: tell the user."
 		}
 		return mcp.NewToolResultText(fmt.Sprintf(
-			"%s Others will message you as %q; if your session has another name, tell the user.\n\n%s",
-			registered, session.SessionName, rules)), nil
+			"%s\n\n%s",
+			registered, rules)), nil
 	}
 }
 
@@ -146,6 +146,37 @@ func isGone(ctx context.Context, holder, caller types.SessionID) (bool, error) {
 	return err == nil && old == nil, err
 }
 
+// useCurrentNames replaces each recorded name with the title its running session
+// has, which is what reaches a session the user started. A title that may not
+// mean that session alone, or holds a session ID, is not used.
+func useCurrentNames(ctx context.Context, crew []types.Session) {
+	var sessions sessionList
+	recorded := make(map[string]bool, len(crew))
+	for _, member := range crew {
+		recorded[member.SessionName] = true
+	}
+	for i, member := range crew {
+		self, err := sessions.running(ctx, byID(member.SessionID))
+		// A failed listing still leaves the recorded names, so it is not an error.
+		if err != nil {
+			return
+		}
+		if self == nil {
+			continue
+		}
+		title := self.Name
+		if title == "" || uuidPattern.MatchString(title) || (recorded[title] && title != member.SessionName) {
+			continue
+		}
+		shared := slices.ContainsFunc(sessions.sessions, func(s claudeSession) bool {
+			return s.PID != 0 && s.Name == title && s.SessionID != member.SessionID
+		})
+		if !shared {
+			crew[i].SessionName = title
+		}
+	}
+}
+
 func findCrewHandler(store *db.SessionStore) server.ToolHandlerFunc {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		taskID, err := request.RequireFloat("taskId")
@@ -160,6 +191,7 @@ func findCrewHandler(store *db.SessionStore) server.ToolHandlerFunc {
 		if len(crew) == 0 {
 			return mcp.NewToolResultText("No sessions registered for this task."), nil
 		}
+		useCurrentNames(ctx, crew)
 
 		out, err := json.MarshalIndent(crew, "", "  ")
 		if err != nil {

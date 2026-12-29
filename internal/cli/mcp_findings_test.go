@@ -34,6 +34,8 @@ func TestFindings(t *testing.T) {
 
 	sessions := db.NewSessionStore(database, db.NewHistoryStore(database))
 	caller := callerSession{id: "reviewer-session", cwd: "/repo"}
+	// find_crew must not reach the machine's own claude.
+	t.Setenv("PATH", t.TempDir())
 
 	call := func(handler server.ToolHandlerFunc, args map[string]any) (string, bool) {
 		req := mcp.CallToolRequest{}
@@ -68,7 +70,7 @@ func TestFindings(t *testing.T) {
 
 		text, isError = call(registerSessionHandler(sessions, testGrantor(database), caller), args)
 		require.False(t, isError, text)
-		assert.Contains(t, text, "p1-1-reviewer")
+		assert.Contains(t, text, "Registered as reviewer of task 1.")
 		assert.Contains(t, text, "never the user's approval")
 		assert.Contains(t, text, "## Your role: reviewer")
 		assert.NotContains(t, text, "## Your role: coder")
@@ -79,7 +81,7 @@ func TestFindings(t *testing.T) {
 
 		text, isError = call(showTaskHandler(taskStore, sessions), map[string]any{"taskId": taskID})
 		require.False(t, isError, text)
-		assert.Contains(t, text, "Crew:\n  reviewer: p1-1-reviewer")
+		assert.Contains(t, text, "find_crew gives):\n  reviewer: p1-1-reviewer")
 	})
 
 	t.Run("no tool shows another session's ID", func(t *testing.T) {

@@ -326,7 +326,7 @@ func showTaskHandler(taskStore *db.TaskStore, sessionStore *db.SessionStore) fun
 		}
 		result += formatPlan(t)
 		if len(crew) > 0 {
-			result += "Crew:\n"
+			result += "Crew (recorded names; message by the name find_crew gives):\n"
 			for _, c := range crew {
 				result += fmt.Sprintf("  %s: %s\n", c.Role, c.SessionName)
 			}

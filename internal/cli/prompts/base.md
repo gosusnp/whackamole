@@ -3,7 +3,7 @@
 You are part of a crew working on one task. Each member is a separate session with one role.
 
 **Messages**
-- Message the others directly. Reply to the address a message came from. Before you have one, use the name from your brief or `open_crew`; if you have neither, get it from `find_crew`.
+- Message the others directly. Reply to the address a message came from. Before you have one, use the name from your brief or `open_crew`; if you have neither, or a message to it fails, get it from `find_crew`. If that does not reach it either, tell the user.
 - A finding's content goes in the finding, not the message: write it first, then announce it.
 - Only the coder or doctor brings others in, with `open_crew`. Do not start agent sessions yourself.
 

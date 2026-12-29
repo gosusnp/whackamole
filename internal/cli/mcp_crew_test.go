@@ -151,6 +151,57 @@ func TestOpenCrew(t *testing.T) {
 		return string(data)
 	}
 
+	t.Run("find_crew names each session as it can be reached", func(t *testing.T) {
+		f := setup(t)
+		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
+		require.NoError(t, err)
+
+		// names returns what find_crew gives for the coder and the reviewer.
+		names := func(t *testing.T) []string {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = map[string]any{"taskId": float64(1)}
+			result, err := findCrewHandler(f.sessions)(t.Context(), req)
+			require.NoError(t, err)
+			text := result.Content[0].(mcp.TextContent).Text
+			require.False(t, result.IsError, text)
+			assert.NotContains(t, text, "coder-session")
+			assert.NotContains(t, text, "reviewer-session")
+			var crew []types.Session
+			require.NoError(t, json.Unmarshal([]byte(text), &crew))
+			require.Len(t, crew, 2)
+			return []string{crew[0].SessionName, crew[1].SessionName}
+		}
+		recorded := []string{"p1-1-coder", "p1-1-reviewer"}
+
+		// The title of a session the user started is given.
+		list(t, f, "agents.json", coderSession, reviewer)
+		assert.Equal(t, []string{"my coder", "p1-1-reviewer"}, names(t))
+
+		// A title that would not reach that session alone is not.
+		for _, title := range []string{"", "p1-1-reviewer", "fix 01234567-89ab-cdef-0123-456789abcdef"} {
+			titled := coderSession
+			titled.Name = title
+			list(t, f, "agents.json", titled, reviewer)
+			assert.Equal(t, recorded, names(t), "title %q", title)
+		}
+		// Another member's recorded name, even with that member not running.
+		titled := coderSession
+		titled.Name = "p1-1-reviewer"
+		list(t, f, "agents.json", titled)
+		assert.Equal(t, recorded, names(t))
+
+		list(t, f, "agents.json", coderSession, claudeSession{SessionID: "other", Name: "my coder", PID: 9})
+		assert.Equal(t, recorded, names(t))
+
+		// A stopped session cannot be messaged by its title.
+		list(t, f, "agents.json", claudeSession{SessionID: "coder-session", Name: "my coder"})
+		assert.Equal(t, recorded, names(t))
+
+		// Without a listing the crew is still returned.
+		require.NoError(t, os.WriteFile(filepath.Join(f.dir, "fail-agents"), []byte("boom"), 0o600))
+		assert.Equal(t, recorded, names(t))
+	})
+
 	t.Run("starts once, then reuses", func(t *testing.T) {
 		f := setup(t)
 		list(t, f, "agents.json", coderSession)
