@@ -127,6 +127,64 @@ describe('useHistoryPolling', () => {
     expect(onTaskEvents).not.toHaveBeenCalled();
   });
 
+  it('raises no notification for changes made before the page loaded', async () => {
+    const change = { id: 1, objectType: 'task', objectId: 10, projectId: 2, operation: 'update' };
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([change]) })
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([{ ...change, id: 2, objectId: 20 }]),
+      });
+
+    render(
+      <TestComponent
+        selectedProjectId="1"
+        onTaskEvents={onTaskEvents}
+        onProjectEvent={onProjectEvent}
+        onNotification={onNotification}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onNotification).not.toHaveBeenCalled();
+
+    // What follows is news.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(onNotification.mock.calls).toEqual([[2, 20, 'update']]);
+  });
+
+  it('does not count a failed or discarded answer as the first poll', async () => {
+    const change = { id: 1, objectType: 'task', objectId: 10, projectId: 3, operation: 'update' };
+    const answer = { ok: true, json: () => Promise.resolve([change]) };
+    let answerDiscarded: (value: typeof answer) => void = () => {};
+    mockFetch
+      .mockResolvedValueOnce({ ok: false })
+      .mockReturnValueOnce(new Promise((resolve) => (answerDiscarded = resolve)))
+      .mockResolvedValue(answer);
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const props = { onTaskEvents, onProjectEvent, onNotification };
+
+    const { rerender } = render(<TestComponent selectedProjectId="1" {...props} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    // Another tab is chosen while the second poll is in flight.
+    rerender(<TestComponent selectedProjectId="2" {...props} />);
+    await act(async () => {
+      answerDiscarded(answer);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    // The third poll ran, and its answer was the first to count.
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(onNotification).not.toHaveBeenCalled();
+  });
+
   it('triggers onTaskEvent for task events in the selected project', async () => {
     const mockHistory = [
       {
@@ -209,10 +267,12 @@ describe('useHistoryPolling', () => {
   it('reports finding changes apart, for the project on screen only', async () => {
     const onFindingEvents = vi.fn();
     const change = { id: 1, objectType: 'finding', objectId: 5, projectId: 1, operation: 'update' };
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
-    });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      .mockResolvedValue({
+        ok: true,
+        json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
+      });
     function Findings() {
       useHistoryPolling('1', onTaskEvents, onProjectEvent, onNotification, onFindingEvents);
       return null;
@@ -220,7 +280,7 @@ describe('useHistoryPolling', () => {
 
     render(<Findings />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5000);
     });
 
     expect(onFindingEvents).toHaveBeenCalledWith([
@@ -232,10 +292,12 @@ describe('useHistoryPolling', () => {
 
   it('reads a plan change on screen as a task update, with no notification', async () => {
     const change = { id: 1, objectType: 'plan', objectId: 5, projectId: 1, operation: 'update' };
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
-    });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      .mockResolvedValue({
+        ok: true,
+        json: async () => [change, { ...change, id: 2, objectId: 9, projectId: 2 }],
+      });
 
     render(
       <TestComponent
@@ -246,7 +308,7 @@ describe('useHistoryPolling', () => {
       />,
     );
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5000);
     });
 
     expect(onTaskEvents).toHaveBeenCalledWith([{ projectId: 1, taskId: 5, operation: 'update' }]);
@@ -262,10 +324,12 @@ describe('useHistoryPolling', () => {
       projectId,
       operation: 'update',
     });
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve([update(1, 1), update(2, 2)]),
-    });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([update(1, 1), update(2, 2)]),
+      });
     function Sessions() {
       useHistoryPolling(
         '1',
@@ -280,7 +344,7 @@ describe('useHistoryPolling', () => {
 
     render(<Sessions />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5000);
     });
 
     // Only the project on screen.
@@ -293,10 +357,12 @@ describe('useHistoryPolling', () => {
 
   it('passes on every change on All projects, and still reports each for its badge', async () => {
     const change = { id: 1, objectType: 'task', objectId: 10, projectId: 1, operation: 'update' };
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve([change, { ...change, id: 2, objectId: 20, projectId: 2 }]),
-    });
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([change, { ...change, id: 2, objectId: 20, projectId: 2 }]),
+      });
 
     render(
       <TestComponent
@@ -307,7 +373,7 @@ describe('useHistoryPolling', () => {
       />,
     );
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5000);
     });
 
     expect(onTaskEvents).toHaveBeenCalledWith([

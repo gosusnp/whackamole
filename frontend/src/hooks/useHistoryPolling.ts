@@ -18,6 +18,8 @@ export function useHistoryPolling(
   // Unset until a change is seen: the server then answers with the last hour.
   const lastHistoryIdRef = useRef<number>();
   const isPollingRef = useRef(false);
+  // The first answer is what happened before the page loaded: no news to badge.
+  const hasPolledRef = useRef(false);
 
   const pollHistory = useCallback(
     async (isMounted: () => boolean) => {
@@ -32,6 +34,9 @@ export function useHistoryPolling(
         const updates = (await res.json()) as History[];
 
         if (!isMounted()) return;
+
+        const isFirstPoll = !hasPolledRef.current;
+        hasPolledRef.current = true;
 
         if (updates && updates.length > 0) {
           lastHistoryIdRef.current = updates[updates.length - 1].id;
@@ -55,7 +60,7 @@ export function useHistoryPolling(
                 });
               }
               // All projects shows the change, but the project's own tab is still unvisited.
-              if (String(pid) !== selectedProjectId) {
+              if (!isFirstPoll && String(pid) !== selectedProjectId) {
                 onNotification(pid, update.objectId, update.operation);
               }
             } else if (update.objectType === 'plan') {
