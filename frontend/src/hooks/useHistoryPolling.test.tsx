@@ -290,4 +290,30 @@ describe('useHistoryPolling', () => {
     expect(onTaskEvents).not.toHaveBeenCalled();
     expect(onNotification).not.toHaveBeenCalled();
   });
+
+  it('passes on every change on All projects, and still reports each for its badge', async () => {
+    const change = { id: 1, objectType: 'task', objectId: 10, projectId: 1, operation: 'update' };
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve([change, { ...change, id: 2, objectId: 20, projectId: 2 }]),
+    });
+
+    render(
+      <TestComponent
+        selectedProjectId="all"
+        onTaskEvents={onTaskEvents}
+        onProjectEvent={onProjectEvent}
+        onNotification={onNotification}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(onTaskEvents).toHaveBeenCalledWith([
+      { projectId: 1, taskId: 10, operation: 'update' },
+      { projectId: 2, taskId: 20, operation: 'update' },
+    ]);
+    expect(onNotification.mock.calls.map(([projectId]) => projectId)).toEqual([1, 2]);
+  });
 });

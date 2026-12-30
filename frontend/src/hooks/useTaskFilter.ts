@@ -6,17 +6,20 @@
 import { useState, useCallback } from 'preact/hooks';
 import { NO_FILTER } from '../components/TaskFilters';
 import type { TaskFilter } from '../components/TaskFilters';
-import { TASK_STATUSES, TASK_TYPES } from '../types';
+import { ALL_TAB, TASK_STATUSES, TASK_TYPES } from '../types';
 
-const storageKey = (projectId: number) => `whack-task-filter-${projectId}`;
+/** A project, or the All projects tab, which has a filter of its own. */
+type Scope = number | typeof ALL_TAB;
+
+const storageKey = (scope: Scope) => `whack-task-filter-${scope}`;
 
 // An unknown value would hide every task, with no chip to remove it.
 const known = (stored: unknown, values: readonly string[]) =>
   Array.isArray(stored) ? values.filter((value) => stored.includes(value)) : [];
 
-function load(projectId: number): TaskFilter {
+function load(scope: Scope): TaskFilter {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(storageKey(projectId)) ?? '{}');
+    const stored = JSON.parse(sessionStorage.getItem(storageKey(scope)) ?? '{}');
     return {
       query: typeof stored.query === 'string' ? stored.query : '',
       statuses: known(stored.statuses, TASK_STATUSES),
@@ -27,20 +30,20 @@ function load(projectId: number): TaskFilter {
   }
 }
 
-/** A project's task filter, kept for as long as the browser tab is open. */
-export function useTaskFilter(projectId: number) {
-  const [filter, setFilter] = useState(() => load(projectId));
+/** A task filter, kept for as long as the browser tab is open. */
+export function useTaskFilter(scope: Scope) {
+  const [filter, setFilter] = useState(() => load(scope));
 
   const saveFilter = useCallback(
     (next: TaskFilter) => {
       setFilter(next);
       try {
-        sessionStorage.setItem(storageKey(projectId), JSON.stringify(next));
+        sessionStorage.setItem(storageKey(scope), JSON.stringify(next));
       } catch {
         // Storage is full or blocked: the filter still works until the page goes.
       }
     },
-    [projectId],
+    [scope],
   );
 
   return [filter, saveFilter] as const;

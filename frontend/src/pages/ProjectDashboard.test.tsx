@@ -80,6 +80,8 @@ vi.mock('../hooks/useHistoryPolling', () => ({
 
 import { useHistoryPolling } from '../hooks/useHistoryPolling';
 
+vi.mock('../components/AllTasks', () => ({ AllTasks: () => <div /> }));
+
 const mockProjects = [
   { id: 1, name: 'Alpha', key: 'alpha' },
   { id: 2, name: 'Beta', key: 'beta' },
@@ -236,6 +238,26 @@ describe('ProjectDashboard', () => {
     // Someone else's deletion still counts.
     act(() => notify(2, 8, 'delete'));
     expect(screen.getByRole('tab', { name: 'Beta (1)' })).toBeInTheDocument();
+  });
+
+  it('stays on All projects when the projects are refreshed', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(mockProjects) });
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) =>
+      key === 'whack-last-project-id' ? 'all' : null,
+    );
+    let refresh = () => {};
+    vi.mocked(useHistoryPolling).mockImplementation((_sid, _ote, onProjectEvent) => {
+      refresh = onProjectEvent;
+    });
+    renderDashboard();
+    await waitFor(() => screen.getByRole('tab', { name: 'All projects' }));
+
+    await act(async () => refresh());
+
+    expect(screen.getByRole('tab', { name: 'All projects' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('keeps the view when a refresh of the projects fails', async () => {

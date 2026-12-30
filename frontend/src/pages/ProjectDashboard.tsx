@@ -6,6 +6,7 @@
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import { Tabs } from '../components/ui/Tabs';
 import { TaskList } from '../components/TaskList';
+import { AllTasks } from '../components/AllTasks';
 import { Page } from '../components/ui/Page';
 import { Brand } from '../components/ui/Brand';
 import { Spacer } from '../components/ui/Spacer';
@@ -21,6 +22,7 @@ import { WhacAMole } from '../components/WhacAMole';
 import { Sun, Moon } from 'lucide-preact';
 import { useDeletion } from '../contexts/DeletionContext';
 import { useHistoryPolling } from '../hooks/useHistoryPolling';
+import { ALL_TAB } from '../types';
 import type { TaskEvent } from '../types';
 
 interface Project {
@@ -57,8 +59,10 @@ export function ProjectDashboard() {
           setSelectedProjectId(selectId);
           localStorage.setItem('whack-last-project-id', selectId);
         } else if (projectList.length > 0) {
-          const currentExists = projectList.some((p) => String(p.id) === selectedProjectId);
-          if (!currentExists || !selectedProjectId) {
+          const currentExists =
+            selectedProjectId === ALL_TAB ||
+            projectList.some((p) => String(p.id) === selectedProjectId);
+          if (!currentExists) {
             const firstId = String(projectList[0].id);
             setSelectedProjectId(firstId);
             localStorage.setItem('whack-last-project-id', firstId);
@@ -169,7 +173,7 @@ export function ProjectDashboard() {
     fetchProjects();
   };
 
-  const tabItems = projects.map((project) => ({
+  const projectTabs = projects.map((project) => ({
     id: String(project.id),
     label: project.name,
     notificationCount: notifications[project.id],
@@ -190,6 +194,19 @@ export function ProjectDashboard() {
       />
     ),
   }));
+
+  const allTab = {
+    id: ALL_TAB,
+    label: 'All projects',
+    content: (
+      <AllTasks
+        projects={projects}
+        taskEvents={taskEvents}
+        findingEvents={findingEvents}
+        sessionEvents={sessionEvents}
+      />
+    ),
+  };
 
   const handleProjectCreated = (newId: string) => {
     fetchProjects(newId);
@@ -223,7 +240,7 @@ export function ProjectDashboard() {
         </EmptyState>
       ) : (
         <Tabs
-          items={tabItems}
+          items={[allTab, ...projectTabs]}
           value={selectedProjectId}
           onValueChange={handleTabChange}
           headerExtra={<CreateProjectDialog onProjectCreated={handleProjectCreated} />}

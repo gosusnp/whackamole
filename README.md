@@ -25,7 +25,7 @@
 
 ## ✨ Features
 
-- **Web UI**: a polished interface with dark mode support and a rich Markdown editor.
+- **Web UI**: a polished interface with dark mode support, a rich Markdown editor and a view of the tasks of all projects.
 - **Agent-Ready**: native **Model Context Protocol (MCP)** server for seamless integration with Claude, ChatGPT, and other MCP-compatible clients.
 - **CLI-First**: a fast Go binary (`whack`) for terminal-native workflows and automation.
 - **Agent Crews**: in Claude Code, the coding agent can bring in reviewing agents ([Agent Crews](#-agent-crews)).

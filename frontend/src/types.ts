@@ -132,3 +132,6 @@ export interface FindingSummary {
   notClosed: number;
   needsUser: number;
 }
+
+/** The tab that lists every project's tasks. Project tabs are named by their ID. */
+export const ALL_TAB = 'all';

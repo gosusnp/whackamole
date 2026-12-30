@@ -11,6 +11,7 @@ import { Heading } from './ui/Heading';
 import { Button } from './ui/Button';
 import { TaskItem } from './TaskItem';
 import { TaskFilters, NO_FILTER, isFiltering, matchesFilter } from './TaskFilters';
+import type { TaskFilter } from './TaskFilters';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { CleanupTasksDialog } from './CleanupTasksDialog';
 import { CrewSettingsDialog } from './CrewSettingsDialog';
@@ -19,6 +20,13 @@ import { useFindingSummaries } from '../hooks/useFindingSummaries';
 import { useTaskSessions } from '../hooks/useTaskSessions';
 import { useTaskFilter } from '../hooks/useTaskFilter';
 import type { Task, TaskEvent } from '../types';
+
+/** What a list tells the view that groups it, once loaded. */
+export interface GroupState {
+  total: number;
+  shown: number;
+  failed: boolean;
+}
 
 interface TaskListProps {
   projectId: number;
@@ -29,6 +37,14 @@ interface TaskListProps {
   findingEvents?: TaskEvent[];
   /** The tasks whose sessions changed in one poll. */
   sessionEvents?: TaskEvent[];
+  /**
+   * Makes the list one project's group among others: the filter is the view's,
+   * and the list hides itself when it has nothing to show.
+   */
+  group?: {
+    filter: TaskFilter;
+    onState: (projectId: number, state: GroupState) => void;
+  };
 }
 
 export function TaskList({
@@ -37,6 +53,7 @@ export function TaskList({
   taskEvents,
   findingEvents,
   sessionEvents,
+  group,
 }: TaskListProps) {
   const findings = useFindingSummaries(projectId, findingEvents);
   const sessions = useTaskSessions(projectId, sessionEvents);
@@ -46,7 +63,8 @@ export function TaskList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<number>>(new Set());
-  const [filter, setFilter] = useTaskFilter(projectId);
+  const [ownFilter, setFilter] = useTaskFilter(projectId);
+  const filter = group?.filter ?? ownFilter;
   const [keptIds, setKeptIds] = useState<Set<number>>(new Set());
 
   // Use a ref to track the current tasks list without making it a dependency of effects
@@ -131,7 +149,7 @@ export function TaskList({
     if (isEmpty) setFilter(NO_FILTER);
   }, [isEmpty, setFilter]);
 
-  // Leaving the project's tab confirms its pending deletions.
+  // Leaving the tab that shows the list confirms its pending deletions.
   useEffect(() => () => commitProject(projectId), [projectId, commitProject]);
 
   const handleUpdate = useCallback((taskId: number, updates: Partial<Task>) => {
@@ -161,11 +179,6 @@ export function TaskList({
   // last hour, in any order with the list loading.
   const newCount = [...pendingTaskIds].filter((id) => !tasks.some((t) => t.id === id)).length;
 
-  if (loading) return <Text muted>Loading tasks...</Text>;
-  if (error) return <Text muted>{error}</Text>;
-
-  const hasDoneTasks = tasks.some((t) => t.status === 'completed' || t.status === 'closed');
-
   const filtering = tasks.length > 0 && isFiltering(filter);
   // A card stays whatever the filter while it holds something not to lose sight of:
   // a draft, an undo or a failure.
@@ -182,6 +195,85 @@ export function TaskList({
   );
   const count = filtering ? `${shownIds.size} of ${tasks.length}` : `${tasks.length}`;
 
+  const onState = group?.onState;
+  const total = tasks.length;
+  const shown = shownIds.size;
+  useEffect(() => {
+    if (!loading) onState?.(projectId, { total, shown, failed: error !== null });
+  }, [onState, projectId, loading, total, shown, error]);
+
+  // A group says it is loading through its view, once for all.
+  if (loading) return group ? null : <Text muted>Loading tasks...</Text>;
+  if (error) {
+    if (!group) return <Text muted>{error}</Text>;
+    return (
+      <Columns vertical gap={4}>
+        <Heading level={2} noMargin>
+          {projectName}
+        </Heading>
+        <Text muted>{error}</Text>
+      </Columns>
+    );
+  }
+
+  const notices = (
+    <>
+      {newCount > 0 && (
+        <Button variant="ghost" onClick={() => fetchTasks()} className="btn-link">
+          {newCount} new task{newCount > 1 ? 's' : ''} available. Refresh?
+        </Button>
+      )}
+      {findings.unavailable && (
+        <Text muted small>
+          Couldn't load findings.
+        </Text>
+      )}
+      {sessions.unavailable && (
+        <Text muted small>
+          Couldn't load sessions.
+        </Text>
+      )}
+    </>
+  );
+
+  const cards = (
+    <Columns vertical gap={4}>
+      {tasks.map((task) => (
+        <Column key={task.id} hidden={!shownIds.has(task.id)}>
+          <TaskItem
+            task={task}
+            onUpdate={handleUpdate}
+            hidden={!shownIds.has(task.id)}
+            onKeepShownChange={handleKeepShownChange}
+            findingSummary={findings.summaries?.get(task.id)}
+            findingRevision={findings.revisions[task.id] ?? 0}
+            sessions={sessions.byTask?.get(task.id)}
+            sessionsFailed={sessions.failed}
+          />
+        </Column>
+      ))}
+    </Columns>
+  );
+
+  if (group) {
+    const nothingToShow = shown === 0 && newCount === 0;
+    return (
+      <Column hidden={nothingToShow && !findings.unavailable && !sessions.unavailable}>
+        <Columns vertical gap={4}>
+          <Row items="center" gap={4}>
+            <Heading level={2} noMargin>
+              {projectName} ({count})
+            </Heading>
+            {notices}
+          </Row>
+          {cards}
+        </Columns>
+      </Column>
+    );
+  }
+
+  const hasDoneTasks = tasks.some((t) => t.status === 'completed' || t.status === 'closed');
+
   return (
     <Columns vertical gap={6}>
       <Row justify="between" items="center">
@@ -189,21 +281,7 @@ export function TaskList({
           <Heading level={2} noMargin>
             Tasks ({count})
           </Heading>
-          {newCount > 0 && (
-            <Button variant="ghost" onClick={() => fetchTasks()} className="btn-link">
-              {newCount} new task{newCount > 1 ? 's' : ''} available. Refresh?
-            </Button>
-          )}
-          {findings.unavailable && (
-            <Text muted small>
-              Couldn't load findings.
-            </Text>
-          )}
-          {sessions.unavailable && (
-            <Text muted small>
-              Couldn't load sessions.
-            </Text>
-          )}
+          {notices}
         </Row>
         <Row gap={2} fullWidth={false}>
           {hasDoneTasks && (
@@ -222,26 +300,7 @@ export function TaskList({
 
       {tasks.length > 0 && shownIds.size === 0 && <Text muted>No matching tasks.</Text>}
 
-      {tasks.length === 0 ? (
-        <Text muted>No tasks found.</Text>
-      ) : (
-        <Columns vertical gap={4}>
-          {tasks.map((task) => (
-            <Column key={task.id} hidden={!shownIds.has(task.id)}>
-              <TaskItem
-                task={task}
-                onUpdate={handleUpdate}
-                hidden={!shownIds.has(task.id)}
-                onKeepShownChange={handleKeepShownChange}
-                findingSummary={findings.summaries?.get(task.id)}
-                findingRevision={findings.revisions[task.id] ?? 0}
-                sessions={sessions.byTask?.get(task.id)}
-                sessionsFailed={sessions.failed}
-              />
-            </Column>
-          ))}
-        </Columns>
-      )}
+      {tasks.length === 0 ? <Text muted>No tasks found.</Text> : cards}
     </Columns>
   );
 }

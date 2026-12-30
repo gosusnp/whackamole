@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useCallback, useRef } from 'preact/hooks';
+import { ALL_TAB } from '../types';
 import type { History, TaskEvent } from '../types';
 
 export function useHistoryPolling(
@@ -39,22 +40,27 @@ export function useHistoryPolling(
           const findingEvents: TaskEvent[] = [];
           const sessionEvents: TaskEvent[] = [];
 
+          const onScreen = (projectId: number) =>
+            selectedProjectId === ALL_TAB || String(projectId) === selectedProjectId;
+
           for (const update of updates) {
             if (update.objectType === 'task') {
               const pid = update.projectId;
 
-              if (String(pid) === selectedProjectId) {
+              if (onScreen(pid)) {
                 taskEvents.push({
                   projectId: pid,
                   taskId: update.objectId,
                   operation: update.operation,
                 });
-              } else {
+              }
+              // All projects shows the change, but the project's own tab is still unvisited.
+              if (String(pid) !== selectedProjectId) {
                 onNotification(pid, update.objectId, update.operation);
               }
             } else if (update.objectType === 'plan') {
               // Fetches the task again. Only on screen: it raises no notification.
-              if (String(update.projectId) === selectedProjectId) {
+              if (onScreen(update.projectId)) {
                 taskEvents.push({
                   projectId: update.projectId,
                   taskId: update.objectId,
@@ -62,8 +68,8 @@ export function useHistoryPolling(
                 });
               }
             } else if (update.objectType === 'finding') {
-              // Only of the project on screen: they raise no notification.
-              if (String(update.projectId) === selectedProjectId) {
+              // Only of projects on screen: they raise no notification.
+              if (onScreen(update.projectId)) {
                 findingEvents.push({
                   projectId: update.projectId,
                   taskId: update.objectId,
@@ -71,8 +77,8 @@ export function useHistoryPolling(
                 });
               }
             } else if (update.objectType === 'session') {
-              // Only of the project on screen: they raise no notification.
-              if (String(update.projectId) === selectedProjectId) {
+              // Only of projects on screen: they raise no notification.
+              if (onScreen(update.projectId)) {
                 sessionEvents.push({
                   projectId: update.projectId,
                   taskId: update.objectId,
