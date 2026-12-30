@@ -92,8 +92,9 @@ func checkerSocket(dirs []string) (string, error) {
 const editHook = "echo 'Checkers do not change files with their edit tools.' >&2; exit 2"
 
 // restrictInSandbox adds to settings what confines a checker working in cwd.
-// socket is the Docker socket it may use, if any.
-func restrictInSandbox(settings map[string]any, sandbox types.Sandbox, socket string) {
+// socket is the Docker socket it may use, if any. allowRead re-opens paths that
+// deny rules block.
+func restrictInSandbox(settings map[string]any, sandbox types.Sandbox, socket string, allowRead []string) {
 	// Another settings file must not turn the hook off.
 	settings["disableAllHooks"] = false
 	settings["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{
@@ -119,7 +120,10 @@ func restrictInSandbox(settings map[string]any, sandbox types.Sandbox, socket st
 		"allowUnsandboxedCommands": false,
 		"autoAllowBashIfSandboxed": false,
 		"network":                  network,
-		"filesystem":               map[string]any{"allowWrite": append([]types.DirectoryPath{}, sandbox.WriteDirs...)},
+		"filesystem": map[string]any{
+			"allowWrite": append([]types.DirectoryPath{}, sandbox.WriteDirs...),
+			"allowRead":  allowRead,
+		},
 	}
 
 	env := map[string]string{}

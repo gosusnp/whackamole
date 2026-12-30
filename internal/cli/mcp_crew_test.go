@@ -150,6 +150,19 @@ func TestOpenCrew(t *testing.T) {
 		return string(data)
 	}
 
+	t.Run("says once which credential paths are left readable", func(t *testing.T) {
+		f := setup(t)
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		require.NoError(t, os.Symlink(f.dir, filepath.Join(home, ".aws")))
+		list(t, f, "agents.json", coderSession)
+		list(t, f, "after.json", coderSession, reviewer, claudeSession{SessionID: "ux-session", Name: "p1-1-ux", PID: 3})
+
+		text, failed := f.open("coder-session", "reviewer", "ux")
+		require.False(t, failed, text)
+		assert.Equal(t, 1, strings.Count(text, "Checkers can read ~/.aws, as the checkout is inside. Tell the user."), text)
+	})
+
 	t.Run("find_crew names each session as it can be reached", func(t *testing.T) {
 		f := setup(t)
 		_, err := f.sessions.Register(1, types.RoleReviewer, "reviewer-session", f.dir)
@@ -212,7 +225,7 @@ func TestOpenCrew(t *testing.T) {
 		assert.Equal(t, []types.TaskAgent{{Role: types.RoleReviewer, Review: types.ReviewAsked}}, f.agents())
 
 		calls := read(f, "calls")
-		settings, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil, types.Sandbox{}, "")
+		settings, _, err := checkerSettings(t.Context(), f.dir, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		assert.Contains(t, calls, "--bg\n-n\np1-1-reviewer\n--permission-mode\ndefault\n--settings\n"+settings+"\nYour role")
 		assert.Contains(t, calls, `The coder is the session "my coder".`)
@@ -611,7 +624,7 @@ func TestOpenCrew(t *testing.T) {
 		text, isError := f.open("coder-session", "reviewer")
 		require.False(t, isError, text)
 		assert.Equal(t, `reviewer: woken, message "p1-1-reviewer"`, text)
-		settings, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil, types.Sandbox{}, "")
+		settings, _, err := checkerSettings(t.Context(), own, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		assert.Equal(t, "--bg\n--resume\nreviewer-session\n--permission-mode\ndefault\n--settings\n"+settings+"\n", read(f, "calls"))
 		resolved, err := filepath.EvalSymlinks(own)
@@ -857,7 +870,7 @@ func TestOpenCrew(t *testing.T) {
 
 func TestCheckerSettings(t *testing.T) {
 	rules := func(t *testing.T, cwd string) (allow, deny []string) {
-		settings, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil, types.Sandbox{}, "")
+		settings, _, err := checkerSettings(t.Context(), cwd, types.RoleReviewer, nil, types.Sandbox{}, "")
 		require.NoError(t, err)
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }
@@ -877,7 +890,7 @@ func TestCheckerSettings(t *testing.T) {
 
 	t.Run("pre-approves web search for security only", func(t *testing.T) {
 		for _, role := range types.CheckerRoles {
-			settings, err := checkerSettings(t.Context(), t.TempDir(), role, nil, types.Sandbox{}, "")
+			settings, _, err := checkerSettings(t.Context(), t.TempDir(), role, nil, types.Sandbox{}, "")
 			require.NoError(t, err)
 			assert.Equal(t, role == types.RoleSecurity, strings.Contains(settings, `"WebSearch"`), role)
 			assert.NotContains(t, settings, "WebFetch")
@@ -928,7 +941,10 @@ func TestCheckerSettings(t *testing.T) {
 		for _, prefix := range []string{"branch -u", "branch --set-upstream-to"} {
 			want = append(want, "Bash(git "+prefix+"*)", "Bash(git -* "+prefix+"*)")
 		}
-		assert.Equal(t, want, deny[9:])
+		credentials, _, err := credentialRules(t.Context(), dir)
+		require.NoError(t, err)
+		env, _ := envRules(t.Context(), dir)
+		assert.Equal(t, slices.Concat(want, credentials, env), deny[9:])
 	})
 
 	t.Run("denies every worktree, from a subdirectory of one", func(t *testing.T) {

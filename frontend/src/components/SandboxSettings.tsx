@@ -147,6 +147,11 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
             Limits where the commands checkers run can write and connect. It is not a security
             boundary.
           </Text>
+          <Text small muted>
+            Checkers are blocked from reading common credential files, such as SSH and cloud keys,
+            and <code>.env</code> files. <code>{'whack project sandbox show <key>'}</code> lists
+            them.
+          </Text>
           <div>
             <ToggleGroup
               items={ON_OFF}
@@ -159,7 +164,8 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
           {!sandbox.enabled && (
             <Text small muted>
               Checkers run project commands unsandboxed, with the repository's settings loaded. What
-              is set below is kept for when the sandbox is on.
+              is set below is kept for when the sandbox is on. Code run by project commands can
+              still read credential files.
             </Text>
           )}
           {alertAt('enabled')}

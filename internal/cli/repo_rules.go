@@ -29,15 +29,7 @@ func repoRules(ctx context.Context, cwd string) (deny, ask []string, err error) 
 	}
 	// Claude Code takes the local settings from the root of the checkout, which
 	// for a worktree is the main one.
-	dirs := instructionDirs(ctx, cwd)
-	if out, err := runGit(ctx, cwd, "worktree", "list", "--porcelain"); err == nil {
-		first, _, _ := strings.Cut(out, "\n")
-		if main, found := strings.CutPrefix(strings.TrimRight(first, "\r"), "worktree "); found {
-			if main = filepath.Clean(main); !slices.Contains(dirs, main) {
-				dirs = append(dirs, main)
-			}
-		}
-	}
+	dirs := checkoutDirs(ctx, cwd)
 
 	add := func(rules []string, found []any) []string {
 		for _, entry := range found {
@@ -77,6 +69,24 @@ func repoRules(ctx context.Context, cwd string) (deny, ask []string, err error) 
 		}
 	}
 	return deny, ask, nil
+}
+
+// checkoutDirs returns instructionDirs and, for a linked worktree, the main
+// checkout.
+func checkoutDirs(ctx context.Context, cwd string) []string {
+	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = resolved
+	}
+	dirs := instructionDirs(ctx, cwd)
+	if out, err := runGit(ctx, cwd, "worktree", "list", "--porcelain"); err == nil {
+		first, _, _ := strings.Cut(out, "\n")
+		if main, found := strings.CutPrefix(strings.TrimRight(first, "\r"), "worktree "); found {
+			if main = filepath.Clean(main); !slices.Contains(dirs, main) {
+				dirs = append(dirs, main)
+			}
+		}
+	}
+	return dirs
 }
 
 // maxSettingsSize is far above what a settings file holds.

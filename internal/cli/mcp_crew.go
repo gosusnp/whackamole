@@ -118,12 +118,14 @@ const deniedGitOutput = "Bash(git * --output*)"
 // checkerSettings returns the --settings value of a checker of role working in
 // cwd. It pre-approves checkerTools, commands, each exactly as written, and for
 // security the web search. It denies changing the project's files or its tasks,
-// the git subcommands of checkerDeniedGit, git's --output and the whack CLI. A
+// reading credential files (credentialRules) and .env files (envRules), the git subcommands of
+// checkerDeniedGit, git's --output and the whack CLI. A
 // deny beats any allow rule of the user or the project. Files outside the
 // project, such as temporary ones, are left to the usual rules. A sandboxed one
 // is kept from editing by a hook instead, and its commands are confined. socket
-// is the Docker socket it may use, if any.
-func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand, sandbox types.Sandbox, socket string) (string, error) {
+// is the Docker socket it may use, if any. readable are the credential paths it
+// is left able to read.
+func checkerSettings(ctx context.Context, cwd string, role types.Role, commands []types.ProjectCommand, sandbox types.Sandbox, socket string) (settings string, readable []string, err error) {
 	var deny []string
 	if !sandbox.Enabled {
 		for _, dir := range projectDirs(ctx, cwd) {
@@ -145,6 +147,15 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 		deny = append(deny, "Bash(docker *)", "Bash(docker-compose *)")
 	}
 
+	credentials, readable, err := credentialRules(ctx, cwd)
+	if err != nil {
+		return "", nil, err
+	}
+	deny = append(deny, credentials...)
+	// After credentialRules, which refuses an unknown home directory.
+	envDeny, envAllow := envRules(ctx, cwd)
+	deny = append(deny, envDeny...)
+
 	allow := slices.Clone(checkerTools)
 	// Not WebFetch: a URL can carry data anywhere.
 	if role == types.RoleSecurity {
@@ -158,7 +169,7 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	if sandbox.Enabled && !sandbox.RepoSettings {
 		repoDeny, repoAsk, err := repoRules(ctx, cwd)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		deny, ask = append(deny, repoDeny...), repoAsk
 	}
@@ -169,13 +180,13 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	}
 	all := map[string]any{"permissions": permissions}
 	if sandbox.Enabled {
-		restrictInSandbox(all, sandbox, socket)
+		restrictInSandbox(all, sandbox, socket, envAllow)
 	}
-	settings, err := json.Marshal(all)
+	encoded, err := json.Marshal(all)
 	if err != nil {
-		return "", fmt.Errorf("failed to write the permission settings: %w", err)
+		return "", nil, fmt.Errorf("failed to write the permission settings: %w", err)
 	}
-	return string(settings), nil
+	return string(encoded), readable, nil
 }
 
 // projectDirs returns cwd, the root of the checkout that holds it, and every
@@ -652,13 +663,20 @@ func roleFlags(ctx context.Context, grantor grantor, taskID types.TaskID, role t
 			}
 		}
 	}
-	settings, err := checkerSettings(ctx, cwd, role, given.commands, given.sandbox, socket)
+	settings, readable, err := checkerSettings(ctx, cwd, role, given.commands, given.sandbox, socket)
 	if err != nil {
 		return nil, "", err
 	}
 	if given.auto {
 		// Not "it runs in": claude falls back to asking where auto is unavailable.
 		note = " It was asked to run in auto mode, as the project is set to." + note
+	}
+	if len(readable) > 0 {
+		// Said once, like the other notes on the directory.
+		notice := fmt.Sprintf("Checkers can read %s, as the checkout is inside. Tell the user.", strings.Join(readable, ", "))
+		if !slices.Contains(*withheld, notice) {
+			*withheld = append(*withheld, notice)
+		}
 	}
 	// Always set the mode, or the settings' defaultMode could start the session
 	// with permission checks bypassed.

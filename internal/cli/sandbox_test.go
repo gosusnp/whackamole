@@ -25,7 +25,7 @@ func TestSandboxedCheckerSettings(t *testing.T) {
 	dir := t.TempDir()
 
 	parse := func(sandbox types.Sandbox) map[string]any {
-		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
+		raw, _, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
 		require.NoError(t, err)
 		var settings map[string]any
 		require.NoError(t, json.Unmarshal([]byte(raw), &settings))
@@ -85,6 +85,10 @@ func TestProjectSandboxCommands(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "Sandbox: on")
 	assert.Contains(t, out, "Repository settings: ignored")
+	assert.Contains(t, out, "Blocked from reading")
+	assert.Contains(t, out, "  ~/.npmrc\n")
+	assert.Contains(t, out, "Also blocked: .env, .env.*, .envrc")
+	assert.NotContains(t, out, "can still read these")
 
 	// A risky value is stored, with a warning.
 	out, err = run("project", "sandbox", "add", "s1", "--host", "*", "--write", "cache", "--env", "A=b,c")
@@ -106,6 +110,9 @@ func TestProjectSandboxCommands(t *testing.T) {
 	out, err = run("project", "sandbox", "off", "s1")
 	require.NoError(t, err)
 	assert.Contains(t, out, "unsandboxed")
+	out, err = run("project", "sandbox", "show", "s1")
+	require.NoError(t, err)
+	assert.Contains(t, out, "can still read these")
 	out, err = run("project", "sandbox", "repo-settings", "s1", "load")
 	require.NoError(t, err)
 	assert.Contains(t, out, "get around the sandbox")
@@ -197,7 +204,7 @@ func TestCheckerSettingsCopiesTheRepositorysRules(t *testing.T) {
 	write("settings.local.json", `{"permissions": {"deny": ["WebFetch", "Read(./.env)"]}}`)
 
 	rules := func(sandbox types.Sandbox) (allow, deny, ask []string) {
-		raw, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
+		raw, _, err := checkerSettings(t.Context(), dir, types.RoleReviewer, nil, sandbox, "")
 		require.NoError(t, err)
 		var settings struct {
 			Permissions struct{ Allow, Deny, Ask []string }
@@ -228,11 +235,11 @@ func TestCheckerSettingsCopiesTheRepositorysRules(t *testing.T) {
 	// Nothing but a regular file is read.
 	require.NoError(t, os.Remove(filepath.Join(dir, ".claude", "settings.json")))
 	require.NoError(t, os.Symlink(os.DevNull, filepath.Join(dir, ".claude", "settings.json")))
-	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
+	_, _, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
 	assert.ErrorContains(t, err, "not a regular file")
 	require.NoError(t, os.Remove(filepath.Join(dir, ".claude", "settings.json")))
 
 	write("settings.json", `{`)
-	_, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
+	_, _, err = checkerSettings(t.Context(), dir, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
 	assert.ErrorContains(t, err, "cannot read the deny rules")
 }

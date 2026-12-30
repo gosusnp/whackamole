@@ -75,7 +75,7 @@ func TestResolveSocket(t *testing.T) {
 
 func TestDockerSocketSettings(t *testing.T) {
 	parse := func(sandbox types.Sandbox, socket string) (deny []any, network, env map[string]any) {
-		raw, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, nil, sandbox, socket)
+		raw, _, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, nil, sandbox, socket)
 		require.NoError(t, err)
 		var settings map[string]any
 		require.NoError(t, json.Unmarshal([]byte(raw), &settings))

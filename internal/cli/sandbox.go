@@ -71,7 +71,20 @@ var projectSandboxShowCmd = &cobra.Command{
 			if err := checkSandbox(); p.CheckerSandbox && err != nil {
 				fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
 			}
-			return noteNoSandboxDirectory(out, database, p)
+			if err := noteNoSandboxDirectory(out, database, p); err != nil {
+				return err
+			}
+			// Last, as the list is long and the same for every project.
+			fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside:")
+			if !p.CheckerSandbox {
+				fmt.Fprintln(out, "With the sandbox off, code run by project commands can still read these.")
+			}
+			for _, name := range credentialPaths {
+				fmt.Fprintf(out, "  ~/%s\n", name)
+			}
+			fmt.Fprintf(out, "Also blocked: %s under ~ or the checkout (commands can read %s).\n",
+				strings.Join(envFiles, ", "), envExample)
+			return nil
 		})
 	},
 }

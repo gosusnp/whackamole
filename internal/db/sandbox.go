@@ -57,7 +57,7 @@ func sandboxDir(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path = resolveExisting(path)
+	path = ResolveExisting(path)
 	if !printable(path) {
 		return "", invalidSandbox("%q has characters that cannot be printed", path)
 	}
@@ -68,8 +68,8 @@ func sandboxDir(path string) (string, error) {
 	return path, nil
 }
 
-// resolveExisting resolves the symlinks of the part of path that exists.
-func resolveExisting(path string) string {
+// ResolveExisting resolves the symlinks of the part of path that exists.
+func ResolveExisting(path string) string {
 	rest := ""
 	for dir := path; ; dir = filepath.Dir(dir) {
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
@@ -322,7 +322,7 @@ func within(path, dir string) bool {
 
 // riskyDir says why writing under dir weakens the sandbox, or returns "".
 func riskyDir(dir, home, dbPath string) string {
-	if home != "" && within(resolveExisting(home), dir) {
+	if home != "" && within(ResolveExisting(home), dir) {
 		return "holds your home directory"
 	}
 	var protected []string
@@ -336,7 +336,7 @@ func riskyDir(dir, home, dbPath string) string {
 		protected = append(protected, abs)
 	}
 	for _, p := range protected {
-		p = resolveExisting(p)
+		p = ResolveExisting(p)
 		if within(p, dir) || within(dir, p) {
 			return fmt.Sprintf("gives write access to %q", p)
 		}
@@ -345,7 +345,7 @@ func riskyDir(dir, home, dbPath string) string {
 		if !filepath.IsAbs(p) {
 			continue
 		}
-		p = resolveExisting(p)
+		p = ResolveExisting(p)
 		if within(p, dir) || within(dir, p) {
 			return fmt.Sprintf("can change programs found on your PATH, in %q", p)
 		}

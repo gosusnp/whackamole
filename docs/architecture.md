@@ -72,6 +72,10 @@ A task's **coder** session can bring in checking sessions with the `open_crew` M
 
 Agents finish a task only with `close_task`, because clearing finished tasks deletes them for good. It and `remove_task` carry `anthropic/requiresUserInteraction`, so that Claude Code asks the user on every call, without a settings rule to install.
 
+Checkers are denied reading a fixed list of credential paths ([`credentials.go`](../internal/cli/credentials.go)), sandbox on or off, in any directory, with no opt-out from whack. A `sandbox.filesystem.allowRead` entry naming a blocked path exactly, in the user's settings or the repository's where loaded, re-opens it to sandboxed commands, though not to the Read tool. Only a path that holds the directory the checker starts in stays readable: what git says about the checkout can be forged. With the sandbox off it stops the Read tool and plain read commands only. Credentials moved by environment variables, or reached through a helper such as a keychain or the Docker socket, are not covered.
+
+`.env`, `.env.*` and `.envrc` are denied the same way, by pattern, so that files created later are covered. A deny rule takes no exception, so `.env.example` is re-opened to sandboxed commands only. Folders so named are blocked too. Git objects stay readable, as is a file a `.env` links to, unless its own name matches. Patterns in the sandbox are not verified on Linux.
+
 Checkers also run sandboxed unless the project turns that off ([`mcp_sandbox.go`](../internal/cli/mcp_sandbox.go)):
 
 - Checkers' edit tools are blocked on any file by a hook, not a deny rule: Claude Code applies `Edit` rules to the sandbox too, which would stop builds writing in the checkout. Shell commands can therefore write there.
