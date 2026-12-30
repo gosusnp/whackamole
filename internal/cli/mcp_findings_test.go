@@ -152,12 +152,12 @@ func TestFindings(t *testing.T) {
 	})
 
 	t.Run("update_task writes only given fields", func(t *testing.T) {
-		text, isError := call(updateTaskHandler(taskStore), map[string]any{"taskId": taskID, "status": "review"})
+		text, isError := call(updateTaskHandler(taskStore), map[string]any{"taskId": taskID, "status": "blocked"})
 		require.False(t, isError, text)
 
 		got, err := taskStore.Get(task.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "review", string(got.Status))
+		assert.Equal(t, "blocked", string(got.Status))
 		assert.Equal(t, "Task", got.Name)
 		assert.Equal(t, "Desc", got.Description)
 	})

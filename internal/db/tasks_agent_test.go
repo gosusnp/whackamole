@@ -74,3 +74,81 @@ func TestAgentTaskWrites(t *testing.T) {
 		assert.ErrorContains(t, err, "task not found")
 	})
 }
+
+func TestAgentTaskWritesWithFindings(t *testing.T) {
+	database, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.Close() })
+
+	tasks, findings, sessions := NewTaskStore(database), NewFindingStore(database), NewSessionStore(database)
+	project, err := NewProjectStore(database).Create("Test", "p1")
+	require.NoError(t, err)
+	task, err := tasks.Create(project.ID, "name", "", "", types.TaskStatusInProgress)
+	require.NoError(t, err)
+	_, err = sessions.Register(task.ID, types.RoleCoder, coderSession, "")
+	require.NoError(t, err)
+	_, err = sessions.Register(task.ID, types.RoleReviewer, reviewerSession, "")
+	require.NoError(t, err)
+
+	add := func() types.FindingID {
+		f, err := findings.Add(task.ID, NewFinding{Role: types.RoleReviewer, Kind: types.FindingKindBlocker, What: "x", SessionID: reviewerSession})
+		require.NoError(t, err)
+		return f.ID
+	}
+	update := func(id types.FindingID, in FindingUpdate) {
+		in.SessionID = reviewerSession
+		if in.Role == types.RoleCoder {
+			in.SessionID = coderSession
+		}
+		_, err := findings.Update(task.ID, id, in)
+		require.NoError(t, err)
+	}
+	refused := func(ids string) {
+		t.Helper()
+		for _, status := range []any{"review", "Re_view", types.TaskStatusReview} {
+			_, err := tasks.PatchByAgent(task.ID, map[string]any{"name": "renamed", "status": status})
+			assert.ErrorContains(t, err, "finding(s) "+ids+" not closed", status)
+			assert.ErrorIs(t, err, ErrConflict)
+		}
+		_, err := tasks.CloseByAgent(task.ID, "done")
+		assert.ErrorContains(t, err, "finding(s) "+ids+" not closed")
+
+		got, err := tasks.Get(task.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "name", got.Name)
+		assert.Equal(t, types.TaskStatusInProgress, got.Status)
+	}
+
+	first, second := add(), add()
+	refused("B1, B2")
+
+	// Fixed is not settled until the owner closes it.
+	update(first, FindingUpdate{Role: types.RoleCoder, State: types.FindingStateFixed})
+	refused("B1, B2")
+	update(first, FindingUpdate{Role: types.RoleReviewer, State: types.FindingStateClosed})
+	refused("B2")
+
+	// Other statuses and fields are not gated.
+	_, err = tasks.PatchByAgent(task.ID, map[string]any{"status": "blocked"})
+	require.NoError(t, err)
+	_, err = tasks.PatchByAgent(task.ID, map[string]any{"status": "inProgress", "description": "d"})
+	require.NoError(t, err)
+
+	// A question waiting on the user settles it, until answered.
+	update(second, FindingUpdate{Role: types.RoleReviewer, UserQuestion: "ok?"})
+	_, err = tasks.PatchByAgent(task.ID, map[string]any{"status": "review"})
+	require.NoError(t, err)
+	_, err = tasks.CloseByAgent(task.ID, "completed")
+	require.NoError(t, err)
+
+	_, err = tasks.PatchByAgent(task.ID, map[string]any{"status": "inProgress"})
+	require.NoError(t, err)
+	update(second, FindingUpdate{Role: types.RoleReviewer, UserAnswer: "yes"})
+	refused("B2")
+
+	// Abandoning the task is allowed, as is the user's own change.
+	_, err = tasks.CloseByAgent(task.ID, "closed")
+	require.NoError(t, err)
+	_, err = tasks.Patch(task.ID, map[string]any{"status": "review"})
+	require.NoError(t, err)
+}

@@ -182,6 +182,12 @@ func (s *TaskStore) Update(id types.TaskID, name, description string, taskType t
 }
 
 func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*types.Task, error) {
+	return s.patch(id, updates, nil)
+}
+
+// patch is Patch with an optional check, run in the write's transaction, that
+// can refuse it.
+func (s *TaskStore) patch(id types.TaskID, updates map[string]any, check func(*sql.Tx) error) (*types.Task, error) {
 	if len(updates) == 0 {
 		return s.Get(id)
 	}
@@ -261,6 +267,12 @@ func (s *TaskStore) Patch(id types.TaskID, updates map[string]interface{}) (*typ
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project id: %w", err)
+	}
+
+	if check != nil {
+		if err := check(tx); err != nil {
+			return nil, err
+		}
 	}
 
 	query := fmt.Sprintf("UPDATE tasks SET %s WHERE id = ?", strings.Join(setClauses, ", "))
