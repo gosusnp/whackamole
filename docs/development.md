@@ -19,6 +19,7 @@ make ui-build   # build the web UI; Go builds and tests need it
 | `make pre-commit-all` | Run before submitting: fixes, lints and tests Go and the frontend |
 | `make fix` | Go formatting and licence headers only |
 | `make check` | Go lint and test only |
+| `make vulncheck` | Scan Go code for known vulnerabilities; [CI runs it too, and weekly](../.github/workflows/vuln.yml) |
 
 ## Layout
 

@@ -50,6 +50,17 @@ pre-commit-all: pre-commit ui-pre-commit
 test:
 	go tool gotestsum --format pkgname-and-test-fails -- -cover $$(go list ./... | grep -v '/frontend')
 
+# Releases ship all three, and the reachable standard library differs between them.
+# Dependabot does not update this pin: bump it by hand.
+GOVULNCHECK = golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+# -exec sets GOOS for the scan only, not for building the scanner.
+vulncheck:
+	@for os in linux darwin windows; do \
+		echo "GOOS=$$os"; \
+		go run -exec "env GOOS=$$os CGO_ENABLED=0" $(GOVULNCHECK) $$(go list ./... | grep -v '/frontend') || exit 1; \
+	done
+
 ui-build:
 	make -C frontend build
 

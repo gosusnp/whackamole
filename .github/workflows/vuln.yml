@@ -1,0 +1,59 @@
+# Copyright 2026 Jimmy Ma
+# SPDX-License-Identifier: MIT
+
+name: vuln
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  # New advisories appear without any change here.
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      # Scan the oldest standard library go.mod allows, not a newer toolchain.
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      # The UI is embedded, so the Go packages do not load without it.
+      - name: Build frontend
+        run: make ui-build
+
+      - name: Scan Go
+        run: make vulncheck
+
+      # Only what ships: build tools are left to Dependabot.
+      - name: Scan frontend
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev
+        working-directory: frontend

@@ -1,6 +1,6 @@
 module github.com/gosusnp/whackamole
 
-go 1.25.4
+go 1.26.12
 
 tool (
 	github.com/golang-migrate/migrate/v4/cmd/migrate
@@ -14,6 +14,8 @@ require (
 	github.com/golang-migrate/migrate/v4 v4.19.1
 	github.com/mark3labs/mcp-go v0.44.1
 	github.com/spf13/cobra v1.10.2
+	github.com/spf13/pflag v1.0.10
+	github.com/spf13/viper v1.12.0
 	github.com/stretchr/testify v1.11.1
 	modernc.org/sqlite v1.18.1
 )
@@ -307,8 +309,6 @@ require (
 	github.com/spf13/cast v1.7.1 // indirect
 	github.com/spf13/cobra-cli v1.3.0 // indirect
 	github.com/spf13/jwalterweatherman v1.1.0 // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
-	github.com/spf13/viper v1.12.0 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.5.0 // indirect
 	github.com/ssgreg/nlreturn/v2 v2.2.1 // indirect
 	github.com/stbenjam/no-sprintf-host-port v0.3.1 // indirect
