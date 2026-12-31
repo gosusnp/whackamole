@@ -121,6 +121,9 @@ func registerSandboxHandlers(mux *http.ServeMux, projects *db.ProjectStore, stor
 		}
 		var entries types.SandboxEntries
 		q := r.URL.Query()
+		for _, path := range q["read"] {
+			entries.ReadPaths = append(entries.ReadPaths, types.ReadPath(path))
+		}
 		for _, d := range q["write"] {
 			entries.WriteDirs = append(entries.WriteDirs, types.DirectoryPath(d))
 		}

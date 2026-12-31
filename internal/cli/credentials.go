@@ -10,53 +10,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/gosusnp/whackamole/internal/db"
+	"github.com/gosusnp/whackamole/internal/types"
 )
 
-// credentialPaths are the files and directories under the home directory that
-// checkers may not read. Not the whole of .config, .claude or .docker: checkers
-// need git's config and their own tool results, and the Docker socket can be
-// under .docker. Not the Keychain, as TLS and signing may read it.
-var credentialPaths = []string{
-	// Keys and cloud accounts.
-	".ssh", ".aws", ".gnupg", ".azure", ".kube", ".okta", ".oci", ".boto", ".vault-token",
-	".terraformrc", ".terraform.d/credentials.tfrc.json", ".config/gcloud", ".config/doctl",
-	".databrickscfg", ".fly", ".wrangler", ".config/.wrangler", "Library/Preferences/.wrangler",
-	".netlify", ".config/netlify", "Library/Preferences/netlify", "Library/Application Support/doctl",
-	".config/containers/auth.json", ".config/helm/registry/config.json",
-	// Packages, git and databases.
-	".netrc", ".npmrc", ".yarnrc.yml", ".pypirc", ".cargo/credentials", ".cargo/credentials.toml",
-	".m2/settings.xml", ".gem/credentials", ".local/share/gem/credentials", ".composer/auth.json", ".config/composer/auth.json",
-	".docker/config.json", ".git-credentials", ".config/git/credentials", ".config/gh", ".config/hub",
-	".pgpass", ".my.cnf", ".config/rclone", ".config/op", ".config/sops",
-	"Library/Application Support/sops", ".password-store",
-	// Claude Code.
-	".claude.json", ".claude/.credentials.json", ".claude/.credentials.json.sealed",
-	".claude/.device-keys.json", ".claude/history.jsonl", ".claude/file-history", ".claude/backups",
-	".claude/paste-cache",
-	// Other developer tools.
-	".codex/auth.json", ".cache/huggingface/token", ".cache/huggingface/stored_tokens",
-	".config/pypoetry/auth.toml", "Library/Application Support/pypoetry/auth.toml",
-	".local/share/com.vercel.cli", "Library/Application Support/com.vercel.cli",
-	// Shell and REPL history.
-	".bash_history", ".zsh_history", ".zsh_sessions", ".local/share/fish/fish_history",
-	".python_history", ".node_repl_history", ".psql_history", ".mysql_history", ".sqlite_history",
-	// Browser profiles and cookies.
-	".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/microsoft-edge",
-	"Library/Application Support/Google/Chrome", "Library/Application Support/Chromium",
-	"Library/Application Support/BraveSoftware", "Library/Application Support/Microsoft Edge",
-	"Library/Application Support/Firefox", "Library/Application Support/Arc",
-	"Library/Safari", "Library/Cookies", "Library/Containers/com.apple.Safari",
-}
-
 // credentialRules returns the deny rules that keep a checker working in cwd from
-// reading credentialPaths, and the paths left readable because the checkout is
-// inside them. Claude Code also applies the rules to sandboxed
-// commands. No allow rule overrides them, but a sandbox allowRead entry naming a
+// reading db.CredentialPaths, but for those lifted, and the paths left readable
+// because the checkout is inside them. Claude Code also applies the rules to
+// sandboxed commands. No allow rule overrides them, but a sandbox allowRead entry naming a
 // blocked path exactly, in settings the checker loads, re-opens it to those
 // commands.
-func credentialRules(ctx context.Context, cwd string) (rules, readable []string, err error) {
+func credentialRules(ctx context.Context, cwd string, lifted []string) (rules, readable []string, err error) {
 	home := homeDir()
 	if home == "" {
 		return nil, nil, errors.New("not started: the home directory is unknown, so credential files cannot be blocked. Tell the user")
@@ -66,8 +32,12 @@ func credentialRules(ctx context.Context, cwd string) (rules, readable []string,
 	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 		cwd = resolved
 	}
-	for _, name := range credentialPaths {
-		path := filepath.Join(home, filepath.FromSlash(name))
+	for _, name := range db.CredentialPaths {
+		if slices.Contains(lifted, name) {
+			continue
+		}
+		spellings := credentialSpellings(home, name)
+		path := spellings[0]
 		if info, err := os.Stat(path); err == nil {
 			// A link to a device, as used to turn history off, holds nothing,
 			// and blocking /dev/null would break commands.
@@ -79,8 +49,7 @@ func credentialRules(ctx context.Context, cwd string) (rules, readable []string,
 				continue
 			}
 		}
-		// Both, as a command may name either.
-		for _, p := range slices.Compact([]string{path, db.ResolveExisting(path)}) {
+		for _, p := range spellings {
 			rule := "Read(/" + patternPath(p, runtime.GOOS == "windows")
 			rules = append(rules, rule+")", rule+"/**)")
 		}
@@ -88,15 +57,18 @@ func credentialRules(ctx context.Context, cwd string) (rules, readable []string,
 	return rules, readable, nil
 }
 
-// envFiles are the names of files that often hold secrets, blocked wherever they
-// are under the home directory or a checkout. envExample, which .env.* matches,
-// is re-opened to sandboxed commands: a deny rule takes no exception, so the
-// Read tool refuses it too.
-var envFiles = []string{".env", ".env.*", ".envrc"}
+// credentialSpellings returns where name of db.CredentialPaths is under home:
+// the link and its target, as a command may name either.
+func credentialSpellings(home, name string) []string {
+	path := filepath.Join(home, filepath.FromSlash(name))
+	return slices.Compact([]string{path, db.ResolveExisting(path)})
+}
 
+// envExample, which .env.* matches, is re-opened to sandboxed commands: a deny
+// rule takes no exception, so the Read tool refuses it too.
 const envExample = ".env.example"
 
-// envRules returns the deny rules for envFiles for a checker working in cwd, and
+// envRules returns the deny rules for db.EnvFiles for a checker working in cwd, and
 // the sandbox paths re-opened for envExample.
 func envRules(ctx context.Context, cwd string) (deny, allowRead []string) {
 	windows := runtime.GOOS == "windows"
@@ -113,7 +85,7 @@ func envRules(ctx context.Context, cwd string) (deny, allowRead []string) {
 	}
 	// Every worktree, as another only adds rules.
 	for _, root := range roots(projectDirs(ctx, cwd)) {
-		for _, name := range envFiles {
+		for _, name := range db.EnvFiles {
 			deny = append(deny, "Read(/"+root+"/**/"+name+")")
 		}
 	}
@@ -122,4 +94,35 @@ func envRules(ctx context.Context, cwd string) (deny, allowRead []string) {
 		allowRead = append(allowRead, root+"/**/"+envExample)
 	}
 	return deny, allowRead
+}
+
+// readRules returns the allow rules for the project's read paths, and the
+// sandbox paths and credential names whose block they lift.
+func readRules(paths []types.ReadPath) (allow, allowRead, lifted []string) {
+	home := homeDir()
+	windows := runtime.GOOS == "windows"
+	rule := func(path string) {
+		p := strings.TrimSuffix(patternPath(path, windows), "/")
+		for _, r := range []string{"Read(/" + p + ")", "Read(/" + p + "/**)"} {
+			if !slices.Contains(allow, r) {
+				allow = append(allow, r)
+			}
+		}
+	}
+	for _, path := range paths {
+		rule(string(path))
+		lift := db.LiftedBlocks(string(path), home)
+		if lift.EnvFile {
+			allowRead = append(allowRead, string(path))
+		}
+		for _, name := range lift.Credentials {
+			lifted = append(lifted, name)
+			for _, p := range credentialSpellings(home, name) {
+				rule(p)
+				// Claude Code may hide credentials from commands by itself.
+				allowRead = append(allowRead, p)
+			}
+		}
+	}
+	return allow, allowRead, lifted
 }

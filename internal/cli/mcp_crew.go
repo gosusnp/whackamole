@@ -147,7 +147,14 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 		deny = append(deny, "Bash(docker *)", "Bash(docker-compose *)")
 	}
 
-	credentials, readable, err := credentialRules(ctx, cwd)
+	// Read paths apply with the sandbox only: without it, a command could read
+	// the blocked files under a listed directory, such as with grep -r.
+	var readAllow, readAllowRead, lifted []string
+	if sandbox.Enabled {
+		readAllow, readAllowRead, lifted = readRules(sandbox.ReadPaths)
+	}
+
+	credentials, readable, err := credentialRules(ctx, cwd, lifted)
 	if err != nil {
 		return "", nil, err
 	}
@@ -156,7 +163,7 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	envDeny, envAllow := envRules(ctx, cwd)
 	deny = append(deny, envDeny...)
 
-	allow := slices.Clone(checkerTools)
+	allow := append(slices.Clone(checkerTools), readAllow...)
 	// Not WebFetch: a URL can carry data anywhere.
 	if role == types.RoleSecurity {
 		allow = append(allow, "WebSearch")
@@ -180,7 +187,7 @@ func checkerSettings(ctx context.Context, cwd string, role types.Role, commands 
 	}
 	all := map[string]any{"permissions": permissions}
 	if sandbox.Enabled {
-		restrictInSandbox(all, sandbox, socket, envAllow)
+		restrictInSandbox(all, sandbox, socket, append(envAllow, readAllowRead...))
 	}
 	encoded, err := json.Marshal(all)
 	if err != nil {

@@ -75,13 +75,14 @@ export interface Sandbox {
   enabled: boolean;
   repoSettings: boolean;
   dockerSocket: boolean;
+  readPaths: string[];
   writeDirs: string[];
   hosts: string[];
   env: { name: string; value: string }[];
   /** Entries that weaken the sandbox. */
   warnings: string[];
   /** Stored entries that are not used. */
-  invalid: { kind: 'write' | 'host' | 'env'; name: string; reason: string }[];
+  invalid: { kind: 'read' | 'write' | 'host' | 'env'; name: string; reason: string }[];
   /** Why checkers cannot be sandboxed on this machine. */
   unavailable?: string;
   /** Why checkers cannot get the Docker socket. */

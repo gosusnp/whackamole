@@ -107,9 +107,19 @@ func TestProjectSandboxCommands(t *testing.T) {
 	assert.NotContains(t, out, "  host")
 	assert.NotContains(t, out, "  env")
 
+	// A relative read path is resolved.
+	out, err = run("project", "sandbox", "add", "s1", "--read", "mod")
+	require.NoError(t, err)
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	assert.Contains(t, out, "read   "+db.ResolveExisting(filepath.Join(cwd, "mod")))
+
 	out, err = run("project", "sandbox", "off", "s1")
 	require.NoError(t, err)
 	assert.Contains(t, out, "unsandboxed")
+	assert.Contains(t, out, "Read paths do nothing")
+	_, err = run("project", "sandbox", "rm", "s1", "--read", "mod")
+	require.NoError(t, err)
 	out, err = run("project", "sandbox", "show", "s1")
 	require.NoError(t, err)
 	assert.Contains(t, out, "can still read these")
@@ -152,6 +162,13 @@ func TestSandboxAPI(t *testing.T) {
 	code, got = call("DELETE", "/api/projects/1/sandbox/entries?host=*", "")
 	assert.Equal(t, http.StatusOK, code)
 	assert.Empty(t, got.Hosts)
+
+	code, got = call("POST", "/api/projects/1/sandbox/entries", `{"readPaths":["/no/such"]}`)
+	assert.Equal(t, http.StatusCreated, code)
+	assert.Equal(t, []types.ReadPath{"/no/such"}, got.ReadPaths)
+	code, got = call("DELETE", "/api/projects/1/sandbox/entries?read=/no/such", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Empty(t, got.ReadPaths)
 
 	code, got = call("PUT", "/api/projects/1/sandbox", `{"enabled":false}`)
 	assert.Equal(t, http.StatusOK, code)

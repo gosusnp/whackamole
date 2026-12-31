@@ -21,6 +21,7 @@ export interface SandboxItem {
 
 interface SandboxListProps {
   title: string;
+  description?: string;
   empty: string;
   items: SandboxItem[];
   /** One input for each value of a new entry. */
@@ -39,6 +40,7 @@ interface SandboxListProps {
 /** One kind of what a project adds to its checkers' sandbox. */
 export function SandboxList({
   title,
+  description,
   empty,
   items,
   fields,
@@ -69,6 +71,11 @@ export function SandboxList({
       <Heading level={4} noMargin>
         {title}
       </Heading>
+      {description && (
+        <Text small muted>
+          {description}
+        </Text>
+      )}
       {items.length === 0 ? (
         <Text small>{empty}</Text>
       ) : (

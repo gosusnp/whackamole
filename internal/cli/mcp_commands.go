@@ -64,7 +64,7 @@ func (g grantor) forTask(taskID types.TaskID, role types.Role, dir string) (gran
 		given := grants{project: project.Key, sandbox: types.Sandbox{Enabled: true}}
 		auto := project.CheckerAutoMode && checker
 		loosened := checker && (!project.CheckerSandbox || project.CheckerRepoSettings || project.CheckerDockerSocket ||
-			len(entries.WriteDirs)+len(entries.Hosts)+len(entries.Env) > 0)
+			!entries.Empty())
 		if len(commands)+len(invalid) > 0 || auto || loosened {
 			given.withheld = withheldNote(project.Key, dir)
 		}
@@ -124,7 +124,7 @@ func (g grants) sandboxSummary() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Sandbox of project %s: on. Repository settings %s. Added:\n", g.project, loadedOrIgnored(g.sandbox.RepoSettings))
 	printSandboxEntries(&b, g.sandbox.SandboxEntries)
-	if len(g.sandbox.WriteDirs)+len(g.sandbox.Hosts)+len(g.sandbox.Env) == 0 {
+	if g.sandbox.Empty() {
 		b.WriteString("  nothing\n")
 	}
 	b.WriteString(g.dockerSocketSummary())

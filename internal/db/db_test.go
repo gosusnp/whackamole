@@ -141,3 +141,36 @@ func TestDropAnsweredByKeepsFindings(t *testing.T) {
 	assert.Equal(t, "ux", answered)
 	assert.Empty(t, unanswered)
 }
+
+func TestReadPathMigrationKeepsSandboxEntries(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	defer db.Close()
+
+	// Not closed: that would close db.
+	driver, err := sqlite.WithInstance(db, &sqlite.Config{})
+	require.NoError(t, err)
+	source, err := iofs.New(migrationsFS, "migrations")
+	require.NoError(t, err)
+	m, err := migrate.NewWithInstance("iofs", source, "sqlite", driver)
+	require.NoError(t, err)
+	require.NoError(t, m.Migrate(18))
+
+	_, err = db.Exec(`INSERT INTO projects (id, name, key) VALUES (1, 'p', 'p1');
+		INSERT INTO project_sandbox_entries (project_id, kind, name, value)
+		VALUES (1, 'host', 'b.com', ''), (1, 'env', 'A', 'x'), (1, 'write_dir', '/w', '')`)
+	require.NoError(t, err)
+	names := func() (all string) {
+		require.NoError(t, db.QueryRow(`SELECT group_concat(name || '=' || value) FROM
+			(SELECT name, value FROM project_sandbox_entries ORDER BY rowid)`).Scan(&all))
+		return all
+	}
+
+	require.NoError(t, m.Migrate(19))
+	assert.Equal(t, "b.com=,A=x,/w=", names())
+	_, err = db.Exec(`INSERT INTO project_sandbox_entries (project_id, kind, name) VALUES (1, 'read_path', '/r')`)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Migrate(18))
+	assert.Equal(t, "b.com=,A=x,/w=", names())
+}

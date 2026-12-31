@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,7 @@ func TestCredentialRules(t *testing.T) {
 	rule := func(path string) string { return "Read(/" + path + ")" }
 
 	// Files and directories are blocked whether they exist or not.
-	rules, readable, err := credentialRules(t.Context(), cwd)
+	rules, readable, err := credentialRules(t.Context(), cwd, nil)
 	require.NoError(t, err)
 	assert.Contains(t, rules, rule(filepath.Join(home, ".npmrc")))
 	assert.Contains(t, rules, rule(filepath.Join(home, ".ssh", "**")))
@@ -38,7 +39,7 @@ func TestCredentialRules(t *testing.T) {
 	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(elsewhere, filepath.Join(home, ".config")))
-	rules, _, err = credentialRules(t.Context(), cwd)
+	rules, _, err = credentialRules(t.Context(), cwd, nil)
 	require.NoError(t, err)
 	assert.Contains(t, rules, rule(filepath.Join(home, ".config", "gh")))
 	assert.Contains(t, rules, rule(filepath.Join(elsewhere, "gh")))
@@ -46,7 +47,7 @@ func TestCredentialRules(t *testing.T) {
 	// A path holding the checkout stays readable, or the checker could not work.
 	inside := filepath.Join(home, ".password-store", "repo")
 	require.NoError(t, os.MkdirAll(inside, 0o700))
-	rules, readable, err = credentialRules(t.Context(), inside)
+	rules, readable, err = credentialRules(t.Context(), inside, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"~/.password-store"}, readable)
 	assert.NotContains(t, rules, rule(filepath.Join(home, ".password-store")))
@@ -61,7 +62,7 @@ func TestCredentialRules(t *testing.T) {
 		_, err := runGit(t.Context(), repo, args...)
 		require.NoError(t, err)
 	}
-	rules, readable, err = credentialRules(t.Context(), repo)
+	rules, readable, err = credentialRules(t.Context(), repo, nil)
 	require.NoError(t, err)
 	assert.Empty(t, readable)
 	assert.Contains(t, rules, rule(filepath.Join(home, ".aws")))
@@ -69,21 +70,21 @@ func TestCredentialRules(t *testing.T) {
 	// Nor does a checkout that git is told is elsewhere.
 	_, err = runGit(t.Context(), repo, "config", "core.worktree", filepath.Join(home, ".aws"))
 	require.NoError(t, err)
-	rules, readable, err = credentialRules(t.Context(), repo)
+	rules, readable, err = credentialRules(t.Context(), repo, nil)
 	require.NoError(t, err)
 	assert.Empty(t, readable)
 	assert.Contains(t, rules, rule(filepath.Join(home, ".aws")))
 
 	// A link to a device holds nothing, and blocking it would break commands.
 	require.NoError(t, os.Symlink(os.DevNull, filepath.Join(home, ".zsh_history")))
-	rules, _, err = credentialRules(t.Context(), cwd)
+	rules, _, err = credentialRules(t.Context(), cwd, nil)
 	require.NoError(t, err)
 	assert.NotContains(t, rules, rule(os.DevNull))
 	assert.NotContains(t, rules, rule(filepath.Join(home, ".zsh_history")))
 
 	// Without a home directory nothing can be blocked, so nothing starts.
 	t.Setenv("HOME", "")
-	_, _, err = credentialRules(t.Context(), cwd)
+	_, _, err = credentialRules(t.Context(), cwd, nil)
 	assert.ErrorContains(t, err, "home directory is unknown")
 }
 
@@ -119,4 +120,48 @@ func TestEnvRules(t *testing.T) {
 	settings, _, err := checkerSettings(t.Context(), repo, types.RoleReviewer, nil, types.Sandbox{Enabled: true}, "")
 	require.NoError(t, err)
 	assert.Contains(t, settings, `"allowRead":[`)
+}
+
+func TestCheckerSettingsReadPaths(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("HOME", home)
+	for _, name := range []string{".npmrc", ".netrc", "cache/x", "app/.env"} {
+		path := filepath.Join(home, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+	cache, npmrc, env := filepath.Join(home, "cache"), filepath.Join(home, ".npmrc"), filepath.Join(home, "app", ".env")
+	sandbox := types.Sandbox{Enabled: true, SandboxEntries: types.SandboxEntries{
+		ReadPaths: []types.ReadPath{types.ReadPath(cache), types.ReadPath(npmrc), types.ReadPath(env)},
+	}}
+	settings := func() string {
+		got, _, err := checkerSettings(t.Context(), t.TempDir(), types.RoleReviewer, nil, sandbox, "")
+		require.NoError(t, err)
+		return got
+	}
+	var parsed struct {
+		Permissions struct{ Allow, Deny []string }
+		Sandbox     struct {
+			Filesystem struct{ AllowRead []string }
+		}
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(settings()), &parsed))
+	assert.Contains(t, parsed.Permissions.Allow, "Read(/"+cache+"/**)")
+	// The named credential is no longer denied; the others are.
+	assert.NotContains(t, parsed.Permissions.Deny, "Read(/"+npmrc+")")
+	assert.Contains(t, parsed.Permissions.Deny, "Read(/"+filepath.Join(home, ".netrc")+")")
+	assert.Contains(t, parsed.Sandbox.Filesystem.AllowRead, npmrc)
+	// A .env keeps its deny rules, and only commands get it.
+	assert.Contains(t, parsed.Permissions.Deny, "Read(/"+home+"/**/.env)")
+	assert.Contains(t, parsed.Sandbox.Filesystem.AllowRead, env)
+	assert.NotContains(t, parsed.Sandbox.Filesystem.AllowRead, cache)
+
+	// Without the sandbox the list does nothing.
+	sandbox.Enabled = false
+	parsed.Permissions.Allow, parsed.Permissions.Deny = nil, nil
+	require.NoError(t, json.Unmarshal([]byte(settings()), &parsed))
+	assert.NotContains(t, parsed.Permissions.Allow, "Read(/"+cache+"/**)")
+	assert.Contains(t, parsed.Permissions.Deny, "Read(/"+npmrc+")")
 }

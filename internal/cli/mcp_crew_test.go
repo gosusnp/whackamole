@@ -941,7 +941,7 @@ func TestCheckerSettings(t *testing.T) {
 		for _, prefix := range []string{"branch -u", "branch --set-upstream-to"} {
 			want = append(want, "Bash(git "+prefix+"*)", "Bash(git -* "+prefix+"*)")
 		}
-		credentials, _, err := credentialRules(t.Context(), dir)
+		credentials, _, err := credentialRules(t.Context(), dir, nil)
 		require.NoError(t, err)
 		env, _ := envRules(t.Context(), dir)
 		assert.Equal(t, slices.Concat(want, credentials, env), deny[9:])

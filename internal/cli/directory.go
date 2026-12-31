@@ -7,8 +7,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/gosusnp/whackamole/internal/db"
 	"github.com/gosusnp/whackamole/internal/types"
@@ -132,15 +130,7 @@ func argDirectory(args []string) (string, error) {
 	if len(args) > 1 {
 		dir = args[1]
 	}
-	// Left for the store to expand, or to refuse if empty.
-	if dir == "" || dir == "~" || strings.HasPrefix(dir, "~/") {
-		return dir, nil
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve %q: %w", dir, err)
-	}
-	return abs, nil
+	return argPath(dir)
 }
 
 // warnNoDirectory says that the project's commands and auto mode are not in

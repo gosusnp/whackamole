@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	sandboxReadPath = "read_path"
 	sandboxWriteDir = "write_dir"
 	sandboxHost     = "host"
 	sandboxEnv      = "env"
@@ -50,9 +51,9 @@ func printable(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
-// sandboxDir returns path as stored. Unlike an allowed directory it need not
+// sandboxPath returns path as stored. Unlike an allowed directory it need not
 // exist: a cache is often created by the first build.
-func sandboxDir(path string) (string, error) {
+func sandboxPath(path string) (string, error) {
 	path, err := absDirectory(path)
 	if err != nil {
 		return "", err
@@ -64,6 +65,23 @@ func sandboxDir(path string) (string, error) {
 	// The sandbox would read these as a pattern.
 	if strings.ContainsAny(path, "*?[]") {
 		return "", invalidSandbox("%q has pattern characters", path)
+	}
+	return path, nil
+}
+
+// sandboxRead is sandboxPath for a path that goes into a permission rule.
+func sandboxRead(path string) (string, error) {
+	path, err := sandboxPath(path)
+	if err != nil {
+		return "", err
+	}
+	// A rule would not take these as written. On Windows \ separates.
+	unsafe := "{}()"
+	if filepath.Separator != '\\' {
+		unsafe += `\`
+	}
+	if strings.ContainsAny(path, unsafe) || strings.TrimRight(path, " ") != path {
+		return "", invalidSandbox("%q cannot be a read path: it has { } ( ) or \\, or ends in a space", path)
 	}
 	return path, nil
 }
@@ -85,8 +103,14 @@ func ResolveExisting(path string) string {
 // check returns the row as stored, or why it is malformed.
 func (r sandboxRow) check() (sandboxRow, error) {
 	switch r.kind {
+	case sandboxReadPath:
+		path, err := sandboxRead(r.name)
+		if err != nil {
+			return r, err
+		}
+		r.name = path
 	case sandboxWriteDir:
-		dir, err := sandboxDir(r.name)
+		dir, err := sandboxPath(r.name)
 		if err != nil {
 			return r, err
 		}
@@ -111,6 +135,9 @@ func (r sandboxRow) check() (sandboxRow, error) {
 
 func sandboxRows(e types.SandboxEntries) []sandboxRow {
 	var rows []sandboxRow
+	for _, p := range e.ReadPaths {
+		rows = append(rows, sandboxRow{kind: sandboxReadPath, name: string(p)})
+	}
 	for _, d := range e.WriteDirs {
 		rows = append(rows, sandboxRow{kind: sandboxWriteDir, name: string(d)})
 	}
@@ -125,6 +152,8 @@ func sandboxRows(e types.SandboxEntries) []sandboxRow {
 
 func (e *sandboxRow) addTo(entries *types.SandboxEntries) {
 	switch e.kind {
+	case sandboxReadPath:
+		entries.ReadPaths = append(entries.ReadPaths, types.ReadPath(e.name))
 	case sandboxWriteDir:
 		entries.WriteDirs = append(entries.WriteDirs, types.DirectoryPath(e.name))
 	case sandboxHost:
@@ -135,7 +164,8 @@ func (e *sandboxRow) addTo(entries *types.SandboxEntries) {
 }
 
 func emptyEntries() types.SandboxEntries {
-	return types.SandboxEntries{WriteDirs: []types.DirectoryPath{}, Hosts: []string{}, Env: []types.EnvVar{}}
+	return types.SandboxEntries{ReadPaths: []types.ReadPath{}, WriteDirs: []types.DirectoryPath{},
+		Hosts: []string{}, Env: []types.EnvVar{}}
 }
 
 // Add stores all of the entries or none, and returns them as stored. A variable
@@ -144,7 +174,7 @@ func (s *SandboxStore) Add(projectID types.ProjectID, entries types.SandboxEntri
 	added := emptyEntries()
 	rows := sandboxRows(entries)
 	if len(rows) == 0 {
-		return added, invalidSandbox("nothing to add: name a write directory, host or variable (--write, --host, --env)")
+		return added, invalidSandbox("nothing to add: name a read path, write directory, host or variable (--read, --write, --host, --env)")
 	}
 	for i := range rows {
 		row, err := rows[i].check()
@@ -180,7 +210,7 @@ func (s *SandboxStore) Add(projectID types.ProjectID, entries types.SandboxEntri
 func (s *SandboxStore) Remove(projectID types.ProjectID, entries types.SandboxEntries) error {
 	rows := sandboxRows(entries)
 	if len(rows) == 0 {
-		return invalidSandbox("nothing to remove: name a write directory, host or variable (--write, --host, --env)")
+		return invalidSandbox("nothing to remove: name a read path, write directory, host or variable (--read, --write, --host, --env)")
 	}
 
 	tx, err := s.db.Begin()
@@ -221,7 +251,7 @@ func (s *SandboxStore) Remove(projectID types.ProjectID, entries types.SandboxEn
 }
 
 // kindNames are the kinds as the CLI and web UI name them.
-var kindNames = map[string]string{sandboxWriteDir: "write", sandboxHost: "host", sandboxEnv: "env"}
+var kindNames = map[string]string{sandboxReadPath: "read", sandboxWriteDir: "write", sandboxHost: "host", sandboxEnv: "env"}
 
 // List returns the entries of a project, and apart those left out: rows written
 // by hand, and directories that lead elsewhere than when stored.
@@ -273,6 +303,11 @@ func SandboxWarnings(e types.SandboxEntries, dbPath string) []string {
 	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
 
 	home, _ := os.UserHomeDir()
+	for _, p := range e.ReadPaths {
+		if reason := riskyRead(string(p), home, dbPath); reason != "" {
+			warn("read path %q %s", p, reason)
+		}
+	}
 	for _, d := range e.WriteDirs {
 		if reason := riskyDir(string(d), home, dbPath); reason != "" {
 			warn("write directory %q %s", d, reason)

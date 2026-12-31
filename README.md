@@ -137,7 +137,7 @@ The web UI does the same under **Crew settings**, where you can also edit a comm
 
 Checkers run shell commands in [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing), on by default. It limits where they write and which hosts they reach, but **it is not a security boundary**:
 
-- Most files stay readable. Common credential files, such as SSH and cloud keys, tokens, shell history and browser profiles, are blocked, as are `.env`, `.env.*` and `.envrc` files under your home directory or the checkout (commands can still read `.env.example`; these patterns are not verified on Linux): `whack project sandbox show <key>` lists them. With the sandbox off, code run by project commands can still read them. Secrets in environment variables or in other files of the checkout are not covered, nor is a committed `.env` in git's history.
+- Most files stay readable. Common credential files, such as SSH and cloud keys, tokens, shell history and browser profiles, are blocked (unless you [list one](#read-paths)), as are `.env`, `.env.*` and `.envrc` files under your home directory or the checkout (commands can still read `.env.example`; these patterns are not verified on Linux): `whack project sandbox show <key>` lists them. With the sandbox off, code run by project commands can still read them. Secrets in environment variables or in other files of the checkout are not covered, nor is a committed `.env` in git's history.
 - It lets commands listen on and connect to this machine, as tests often need. That includes `whack ui`, which has no authentication, so hostile code could change these settings while it runs.
 - Code can still change files in the checkout, which you may later run outside the sandbox. Checkers' edit tools are blocked.
 
@@ -148,6 +148,7 @@ Your checks may need more, such as a build cache or a download host:
 ```bash
 whack project sandbox show myapp
 whack project sandbox add myapp --write ~/.cache/checkers --env GOCACHE=$HOME/.cache/checkers --host proxy.golang.org
+whack project sandbox add myapp --read ~/go/pkg/mod
 whack project sandbox rm myapp --host proxy.golang.org
 whack project sandbox off myapp                   # or on
 whack project sandbox repo-settings myapp load    # or ignore
@@ -155,7 +156,7 @@ whack project sandbox repo-settings myapp load    # or ignore
 
 Values are taken as written: the example works because your shell expands `$HOME`, but the web UI does not. Your own Claude Code settings also apply to the sandbox, and can allow more.
 
-If a check needs a blocked file, point the tool at one without secrets, such as with `--env NPM_CONFIG_USERCONFIG=<file>` or `--env DOCKER_CONFIG=<dir>`. For tests that take values from `.env`, set the non-secret ones with `--env NAME=value`; a loader that fails on a file it cannot read will still fail. Folders named `.env` are blocked too, so name a virtual environment `.venv`.
+If a check needs a blocked file, you can [list it as a read path](#read-paths), but better point the tool at one without secrets, such as with `--env NPM_CONFIG_USERCONFIG=<file>` or `--env DOCKER_CONFIG=<dir>`. For tests that take values from `.env`, set the non-secret ones with `--env NAME=value`; a loader that fails on a file it cannot read will still fail. Folders named `.env` are blocked too, so name a virtual environment `.venv`.
 
 The web UI does the same under **Crew settings**. Sandboxed checkers ignore the repository's `.claude` settings but read its `CLAUDE.md`; loading the settings lets the repository get around the sandbox. Their `permissions.deny` and `ask` rules still apply, except `Edit` rules, which would stop builds writing. An `ask` rule does not stop sandboxed commands reading a file: use `deny` for that. The rest is dropped, hooks and `CLAUDE.local.md` included.
 
@@ -164,6 +165,16 @@ To find what your checks need, run `/whackamole:doctor` in a new Claude Code ses
 **Upgrading:** checkers can no longer read credential files, so a build that reads one, such as `~/.npmrc`, or tests that load `.env` or `.env.test`, may now fail: see above.
 
 **Upgrading:** the sandbox is on for existing projects too, so checks that passed may now fail, and checkers no longer start on native Windows, or on Linux without `bubblewrap` and `socat`. Run the doctor, or `whack project sandbox off <key>`. Checkers also stop getting the repository's hooks: see above. Older versions can't open the database once this one has, so back it up first if you may go back.
+
+#### Read paths
+
+Checkers ask before reading outside their working directories, such as in the Go module cache. `--read` (**Read without asking** in the web UI) takes files and directories they read without a prompt, in the allowed directories.
+
+- It does nothing while the sandbox is off.
+- It does not limit what else checkers can read.
+- Their Read tool can then read a file there that your own sandbox `denyRead` protects.
+- A blocked path is lifted only if you name it exactly, such as `~/.npmrc` or `~/.aws`: listing `~` lifts nothing, and a file inside a blocked directory cannot be lifted alone.
+- A `.env` file named this way is readable by programs, such as tests. The Read tool, and a command naming the file such as `cat`, are still refused.
 
 #### Docker socket
 

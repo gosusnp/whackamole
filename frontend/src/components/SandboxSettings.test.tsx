@@ -11,6 +11,7 @@ const sandbox = {
   enabled: true,
   repoSettings: false,
   dockerSocket: false,
+  readPaths: [],
   writeDirs: [],
   hosts: [],
   env: [],
@@ -46,6 +47,22 @@ describe('SandboxSettings', () => {
     );
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
+  });
+
+  it('adds a read path', async () => {
+    mockFetch.mockResolvedValueOnce(ok(sandbox));
+    mockFetch.mockResolvedValueOnce(ok({ ...sandbox, readPaths: ['/go/mod'] }));
+    render(<SandboxSettings projectId={3} open />);
+
+    const input = await screen.findByLabelText('New read path');
+    fireEvent.input(input, { target: { value: '/go/mod' } });
+    fireEvent.submit(input.closest('form')!);
+
+    expect(await screen.findByText('/go/mod')).toBeInTheDocument();
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      '/api/projects/3/sandbox/entries',
+      expect.objectContaining({ method: 'POST', body: '{"readPaths":["/go/mod"]}' }),
+    );
   });
 
   it('keeps what was typed and says why when saving fails', async () => {

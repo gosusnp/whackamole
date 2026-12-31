@@ -60,10 +60,11 @@ var projectSandboxShowCmd = &cobra.Command{
 					fmt.Fprintln(out, "Docker socket: allowed")
 				}
 			}
-			if len(entries.WriteDirs)+len(entries.Hosts)+len(entries.Env) == 0 {
+			if entries.Empty() {
 				fmt.Fprintln(out, "Added: nothing")
 			}
 			printSandboxEntries(out, entries)
+			noteReadPathsInert(out, p, entries)
 			for _, e := range invalid {
 				fmt.Fprintf(out, "Not used: %s %s: %s\n", e.Kind, printableLine(e.Name), printableLine(e.Reason))
 			}
@@ -75,15 +76,15 @@ var projectSandboxShowCmd = &cobra.Command{
 				return err
 			}
 			// Last, as the list is long and the same for every project.
-			fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside:")
+			fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside or a read path names it:")
 			if !p.CheckerSandbox {
 				fmt.Fprintln(out, "With the sandbox off, code run by project commands can still read these.")
 			}
-			for _, name := range credentialPaths {
+			for _, name := range db.CredentialPaths {
 				fmt.Fprintf(out, "  ~/%s\n", name)
 			}
 			fmt.Fprintf(out, "Also blocked: %s under ~ or the checkout (commands can read %s).\n",
-				strings.Join(envFiles, ", "), envExample)
+				strings.Join(db.EnvFiles, ", "), envExample)
 			return nil
 		})
 	},
@@ -109,6 +110,11 @@ func sandboxSwitchCmd(on bool) *cobra.Command {
 				fmt.Fprintf(out, "Sandbox of %s checkers: %s\n", p.Key, onOff(on))
 				if !on {
 					fmt.Fprintln(out, "Checkers now run project commands unsandboxed, with whatever code is there.")
+					entries, _, err := db.NewSandboxStore(database).List(p.ID)
+					if err != nil {
+						return err
+					}
+					noteReadPathsInert(out, p, entries)
 				} else if err := checkSandbox(); err != nil {
 					fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
 				}
@@ -239,8 +245,19 @@ func noteDockerSocket(out io.Writer, p *types.Project) {
 
 var projectSandboxAddCmd = &cobra.Command{
 	Use:   "add <key>",
-	Short: "Let sandboxed checkers write a directory, reach a host or get a variable",
+	Short: "Let sandboxed checkers read a path, write a directory, reach a host or get a variable",
+	Long: `Add to what a project's sandboxed checkers can do.
+
+Checkers read a read path, a file or directory, without asking. It does nothing
+while the sandbox is off, and does not limit what else they can read. Their Read
+tool can then also read files there that your own sandbox denyRead protects.
+
+Blocked files (see "whack project sandbox show") stay blocked, unless a read
+path names the blocked path itself, such as ~/.npmrc or ~/.aws. A .env file
+named this way is readable by programs, such as tests: the Read tool, and a
+command naming the file, are still refused.`,
 	Example: "  whack project sandbox add myapp --write ~/.cache/checkers --env GOCACHE=$HOME/.cache/checkers\n" +
+		"  whack project sandbox add myapp --read ~/go/pkg/mod\n" +
 		"  whack project sandbox add myapp --host proxy.golang.org",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -256,6 +273,7 @@ var projectSandboxAddCmd = &cobra.Command{
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Added to the sandbox of %s:\n", p.Key)
 			printSandboxEntries(out, added)
+			noteReadPathsInert(out, p, added)
 			printSandboxWarnings(out, db.SandboxWarnings(added, getDBPath(cmd)))
 			fmt.Fprintln(out, sandboxAppliesNext)
 			return noteNoSandboxDirectory(out, database, p)
@@ -265,7 +283,7 @@ var projectSandboxAddCmd = &cobra.Command{
 
 var projectSandboxRmCmd = &cobra.Command{
 	Use:     "rm <key>",
-	Short:   "Remove directories, hosts or variables",
+	Short:   "Remove paths, hosts or variables",
 	Example: "  whack project sandbox rm myapp --host proxy.golang.org --env GOCACHE",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -291,18 +309,22 @@ var projectSandboxRmCmd = &cobra.Command{
 func flagEntries(cmd *cobra.Command, withValues bool) (types.SandboxEntries, error) {
 	var entries types.SandboxEntries
 	// Arrays, not slices: a comma may be part of a path or a value.
+	reads, _ := cmd.Flags().GetStringArray("read")
 	dirs, _ := cmd.Flags().GetStringArray("write")
 	hosts, _ := cmd.Flags().GetStringArray("host")
 	env, _ := cmd.Flags().GetStringArray("env")
 
+	for _, path := range reads {
+		path, err := argPath(path)
+		if err != nil {
+			return entries, err
+		}
+		entries.ReadPaths = append(entries.ReadPaths, types.ReadPath(path))
+	}
 	for _, dir := range dirs {
-		// As argDirectory: only here is a relative path resolved.
-		if dir != "" && dir != "~" && !strings.HasPrefix(dir, "~/") {
-			abs, err := filepath.Abs(dir)
-			if err != nil {
-				return entries, fmt.Errorf("failed to resolve %q: %w", dir, err)
-			}
-			dir = abs
+		dir, err := argPath(dir)
+		if err != nil {
+			return entries, err
 		}
 		entries.WriteDirs = append(entries.WriteDirs, types.DirectoryPath(dir))
 	}
@@ -317,7 +339,30 @@ func flagEntries(cmd *cobra.Command, withValues bool) (types.SandboxEntries, err
 	return entries, nil
 }
 
+// argPath resolves a relative path, as only the CLI knows what it is relative
+// to. The rest is left for the store to expand, or to refuse if empty.
+func argPath(path string) (string, error) {
+	if path == "" || path == "~" || strings.HasPrefix(path, "~/") {
+		return path, nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve %q: %w", path, err)
+	}
+	return abs, nil
+}
+
+// noteReadPathsInert says that read paths do nothing while the sandbox is off.
+func noteReadPathsInert(out io.Writer, p *types.Project, e types.SandboxEntries) {
+	if !p.CheckerSandbox && len(e.ReadPaths) > 0 {
+		fmt.Fprintln(out, "Read paths do nothing, and lift no block, while the sandbox is off.")
+	}
+}
+
 func printSandboxEntries(out io.Writer, e types.SandboxEntries) {
+	for _, p := range e.ReadPaths {
+		fmt.Fprintf(out, "  read   %s\n", printableLine(string(p)))
+	}
 	for _, d := range e.WriteDirs {
 		fmt.Fprintf(out, "  write  %s\n", printableLine(string(d)))
 	}
@@ -331,6 +376,9 @@ func printSandboxEntries(out io.Writer, e types.SandboxEntries) {
 
 // printSandboxNames prints entries as named to be removed.
 func printSandboxNames(out io.Writer, e types.SandboxEntries) {
+	for _, p := range e.ReadPaths {
+		fmt.Fprintf(out, "  read   %s\n", printableLine(string(p)))
+	}
 	for _, d := range e.WriteDirs {
 		fmt.Fprintf(out, "  write  %s\n", printableLine(string(d)))
 	}
@@ -382,6 +430,7 @@ func init() {
 		projectSandboxRepoCmd, projectSandboxAddCmd, projectSandboxRmCmd)
 
 	for _, cmd := range []*cobra.Command{projectSandboxAddCmd, projectSandboxRmCmd} {
+		cmd.Flags().StringArray("read", nil, "file or directory checkers may read without asking (repeatable)")
 		cmd.Flags().StringArray("write", nil, "directory checkers may write (repeatable)")
 		cmd.Flags().StringArray("host", nil, "network host checkers may reach (repeatable)")
 	}

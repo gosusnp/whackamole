@@ -41,6 +41,7 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
   const [changed, setChanged] = useState(false);
   const [dockerSocketChanged, setDockerSocketChanged] = useState(false);
   const inputs = {
+    read: useRef<HTMLInputElement>(null),
     write: useRef<HTMLInputElement>(null),
     host: useRef<HTMLInputElement>(null),
     env: useRef<HTMLInputElement>(null),
@@ -100,8 +101,10 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
     }
   };
 
-  const add = (kind: string, entry: Partial<Pick<Sandbox, 'writeDirs' | 'hosts' | 'env'>>) =>
-    change(kind, 'POST', `${url}/entries`, entry);
+  const add = (
+    kind: string,
+    entry: Partial<Pick<Sandbox, 'readPaths' | 'writeDirs' | 'hosts' | 'env'>>,
+  ) => change(kind, 'POST', `${url}/entries`, entry);
   const remove = (kind: string, name: string, at = kind) =>
     change(at, 'DELETE', `${url}/entries?${kind}=${encodeURIComponent(name)}`);
   // An unused entry's row has errors of its own, and is gone once removed.
@@ -149,8 +152,8 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
           </Text>
           <Text small muted>
             Checkers are blocked from reading common credential files, such as SSH and cloud keys,
-            and <code>.env</code> files. <code>{'whack project sandbox show <key>'}</code> lists
-            them.
+            and <code>.env</code> files, unless you name the blocked path itself below.{' '}
+            <code>{'whack project sandbox show <key>'}</code> lists them.
           </Text>
           <div>
             <ToggleGroup
@@ -204,6 +207,18 @@ export function SandboxSettings({ projectId, open }: SandboxSettingsProps) {
 
           {alertAt('repo')}
 
+          <SandboxList
+            title="Read without asking"
+            description="Files or directories checkers read without a prompt, with the sandbox on. It does not limit what else they can read. Naming a blocked credential path itself, such as ~/.npmrc, lifts its block. Only programs, such as tests, can read a .env file named here. The Read tool can also read files here that your own denyRead protects."
+            empty="No paths."
+            items={sandbox.readPaths.map((p) => ({ name: p, label: p }))}
+            fields={[{ label: 'New read path', placeholder: '~/go/pkg/mod' }]}
+            disabled={pending}
+            inputRef={inputs.read}
+            error={errorAt('read')}
+            onAdd={([path]) => add('read', { readPaths: [path.trim()] })}
+            onRemove={(name) => remove('read', name)}
+          />
           <SandboxList
             title="Extra write directories"
             empty="No extra directories."

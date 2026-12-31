@@ -208,3 +208,110 @@ func TestSandboxWarningsIgnoreSpelling(t *testing.T) {
 	warnings := SandboxWarnings(types.SandboxEntries{WriteDirs: []types.DirectoryPath{types.DirectoryPath(other)}}, "")
 	assert.Len(t, warnings, 1)
 }
+
+func (s *SandboxStoreSuite) TestReadPaths() {
+	dir, err := filepath.EvalSymlinks(s.T().TempDir())
+	s.Require().NoError(err)
+	file := filepath.Join(dir, "file")
+	s.Require().NoError(os.WriteFile(file, nil, 0o600))
+	entries := types.SandboxEntries{ReadPaths: []types.ReadPath{types.ReadPath(file)}}
+
+	added, err := s.store.Add(s.project, entries)
+	s.Require().NoError(err)
+	s.Equal(entries.ReadPaths, added.ReadPaths)
+	got, invalid, err := s.store.List(s.project)
+	s.Require().NoError(err)
+	s.Empty(invalid)
+	s.Equal(entries.ReadPaths, got.ReadPaths)
+
+	// A path that now leads elsewhere, such as into ~/.ssh, is not used.
+	s.Require().NoError(os.Remove(file))
+	s.Require().NoError(os.Symlink(s.T().TempDir(), file))
+	got, invalid, err = s.store.List(s.project)
+	s.Require().NoError(err)
+	s.Empty(got.ReadPaths)
+	s.Require().Len(invalid, 1)
+	s.Equal("read", invalid[0].Kind)
+
+	s.Require().NoError(s.store.Remove(s.project, entries))
+
+	for _, path := range []string{"relative", dir + "/*", dir + "/a(b)", dir + "/{a}", dir + "/a "} {
+		_, err := s.store.Add(s.project, types.SandboxEntries{ReadPaths: []types.ReadPath{types.ReadPath(path)}})
+		s.ErrorIs(err, ErrInvalid, path)
+	}
+}
+
+func TestLiftedBlocks(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	write := func(name string) string {
+		path := filepath.Join(home, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		return path
+	}
+	npmrc := write("dotfiles/npmrc")
+	require.NoError(t, os.Symlink(npmrc, filepath.Join(home, ".npmrc")))
+	key := write(".ssh/id")
+	env := write("work/app/.ENV.test")
+	hidden := write(".ssh/.env")
+
+	// The block is lifted on the path itself, by its name or its target.
+	for _, path := range []string{npmrc, filepath.Join(home, ".npmrc")} {
+		assert.Equal(t, Lift{Credentials: []string{".npmrc"}}, LiftedBlocks(path, home), path)
+	}
+	assert.Equal(t, Lift{Credentials: []string{".ssh"}}, LiftedBlocks(filepath.Join(home, ".ssh"), home))
+	assert.Equal(t, Lift{EnvFile: true}, LiftedBlocks(env, home))
+
+	require.NoError(t, os.Symlink(home, filepath.Join(home, ".kube")))
+
+	// Never by what holds it, is inside it, or does not exist. The home
+	// directory lifts nothing, though a credential path links to it.
+	for _, path := range []string{
+		home, filepath.Dir(home), filepath.Join(home, "dotfiles"), filepath.Dir(env),
+		key, hidden, filepath.Join(home, ".aws"),
+	} {
+		assert.Equal(t, Lift{}, LiftedBlocks(path, home), path)
+	}
+}
+
+func TestReadPathWarnings(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("HOME", home)
+	for _, name := range []string{".npmrc", ".ssh/id", ".config/app/x", "work/.env", "work/a"} {
+		path := filepath.Join(home, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+
+	for path, want := range map[string]string{
+		".npmrc":      "lifts the block on ~/.npmrc",
+		"work/.env":   "the Read tool stays blocked",
+		".ssh/id":     "stays blocked, as it is in ~/.ssh",
+		"":            "holds your home directory",
+		".netrc":      "will lift the block on ~/.netrc once it exists",
+		"work/.envrc": "once it exists",
+		".config/app": `is in "` + filepath.Join(home, ".config") + `"`,
+		".config":     `.config" may hold private data`,
+		"work/a":      "",
+	} {
+		got := SandboxWarnings(types.SandboxEntries{
+			ReadPaths: []types.ReadPath{types.ReadPath(filepath.Join(home, path))},
+		}, "")
+		if want == "" {
+			assert.Empty(t, got, path)
+			continue
+		}
+		require.Len(t, got, 1, path)
+		assert.Contains(t, got[0], want, path)
+	}
+
+	// A directory that holds something private.
+	database := filepath.Join(home, "work", "a")
+	got := SandboxWarnings(types.SandboxEntries{
+		ReadPaths: []types.ReadPath{types.ReadPath(filepath.Dir(database))},
+	}, database)
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], `holds "`+database+`"`)
+}
