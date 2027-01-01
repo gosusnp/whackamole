@@ -50,6 +50,14 @@ pre-commit-all: pre-commit ui-pre-commit
 test:
 	go tool gotestsum --format pkgname-and-test-fails -- -cover $$(go list ./... | grep -v '/frontend')
 
+# Dependabot does not update this pin: bump it by hand.
+SHELLCHECK = github.com/wasilibs/go-shellcheck/cmd/shellcheck@v0.12.0
+
+# go-shellcheck cannot see files outside the current directory.
+# A new script also goes in the paths of .github/workflows/shellcheck.yml.
+shellcheck:
+	go run $(SHELLCHECK) install.sh whack-dev
+
 # Releases ship all three, and the reachable standard library differs between them.
 # Dependabot does not update this pin: bump it by hand.
 GOVULNCHECK = golang.org/x/vuln/cmd/govulncheck@v1.11.0
