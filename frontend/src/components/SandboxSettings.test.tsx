@@ -138,6 +138,32 @@ describe('SandboxSettings', () => {
     );
   });
 
+  it('groups what has no effect while the sandbox is off', async () => {
+    mockFetch.mockResolvedValueOnce(ok(sandbox));
+    mockFetch.mockResolvedValueOnce(ok({ ...sandbox, enabled: false }));
+    render(<SandboxSettings projectId={3} open />);
+    const name = 'No effect while the sandbox is off';
+
+    const input = await screen.findByLabelText('New host');
+    fireEvent.input(input, { target: { value: 'half' } });
+    expect(screen.queryByRole('group', { name })).toBeNull();
+
+    const toggle = screen.getByRole('group', { name: 'Sandbox' });
+    fireEvent.click(within(toggle).getByRole('radio', { name: 'Off' }));
+
+    const inactive = await screen.findByRole('group', { name });
+    // What was typed is kept.
+    expect(within(inactive).getByLabelText('New host')).toBe(input);
+    expect(input).toHaveValue('half');
+    expect(
+      within(inactive).getByRole('group', { name: 'Repository settings' }),
+    ).toBeInTheDocument();
+    expect(within(inactive).getByRole('group', { name: 'Docker socket' })).toBeInTheDocument();
+    expect(
+      within(inactive).getByText(/allowed directories, .*can reach Docker whatever/),
+    ).toBeInTheDocument();
+  });
+
   it('turns the Docker socket on, and warns of what it opens', async () => {
     mockFetch.mockResolvedValueOnce(ok(sandbox));
     mockFetch.mockResolvedValueOnce(ok({ ...sandbox, dockerSocket: true }));

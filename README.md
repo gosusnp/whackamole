@@ -137,9 +137,11 @@ The web UI does the same under **Crew settings**, where you can also edit a comm
 
 Checkers run shell commands in [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing), on by default. It limits where they write and which hosts they reach, but **it is not a security boundary**:
 
-- Most files stay readable. Common credential files, such as SSH and cloud keys, tokens, shell history and browser profiles, are blocked (unless you [list one](#read-paths)), as are `.env`, `.env.*` and `.envrc` files under your home directory or the checkout (commands can still read `.env.example`; these patterns are not verified on Linux): `whack project sandbox show <key>` lists them. With the sandbox off, code run by project commands can still read them. Secrets in environment variables or in other files of the checkout are not covered, nor is a committed `.env` in git's history.
+- Most files stay readable. Common credential files, such as SSH and cloud keys, tokens, shell history and browser profiles, are blocked (unless you [list one](#read-paths)), as are `.env`, `.env.*` and `.envrc` files under your home directory or the checkout (commands can still read `.env.example`; these patterns are not verified on Linux): `whack project sandbox show <key>` lists them. Secrets in environment variables or in other files of the checkout are not covered, nor is a committed `.env` in git's history.
 - It lets commands listen on and connect to this machine, as tests often need. That includes `whack ui`, which has no authentication, so hostile code could change these settings while it runs.
-- Code can still change files in the checkout, which you may later run outside the sandbox. Checkers' edit tools are blocked.
+- Code can still change files in the checkout, which you may later run outside the sandbox. With the sandbox on, checkers' edit tools are blocked.
+
+**Sandbox settings** (read paths, write directories, hosts, variables, repository settings and the Docker socket) **have no effect while the sandbox is off.** They are kept for when it is on. With it off, in the allowed directories, project commands can also read credential and `.env` files, write files, reach any host and use Docker, and checkers load the repository's settings, hooks included. Their edit tools are then denied only in the worktrees that exist when they start, and with `auto` mode on only its classifier stands between a misled checker and your account.
 
 It runs on macOS, and on Linux with `bubblewrap` and `socat` installed. Elsewhere, such as native Windows, checkers do not start until you turn it off.
 
@@ -170,7 +172,6 @@ To find what your checks need, run `/whackamole:doctor` in a new Claude Code ses
 
 Checkers ask before reading outside their working directories, such as in the Go module cache. `--read` (**Read without asking** in the web UI) takes files and directories they read without a prompt, in the allowed directories.
 
-- It does nothing while the sandbox is off.
 - It does not limit what else checkers can read.
 - Their Read tool can then read a file there that your own sandbox `denyRead` protects.
 - A blocked path is lifted only if you name it exactly, such as `~/.npmrc` or `~/.aws`: listing `~` lifts nothing, and a file inside a blocked directory cannot be lifted alone.

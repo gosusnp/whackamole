@@ -114,10 +114,45 @@ func TestProjectSandboxCommands(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "read   "+db.ResolveExisting(filepath.Join(cwd, "mod")))
 
+	_, err = run("project", "docker-socket", "s1", "on")
+	require.NoError(t, err)
+
+	// Turning it off says what is lost, and what saved settings do then.
 	out, err = run("project", "sandbox", "off", "s1")
 	require.NoError(t, err)
 	assert.Contains(t, out, "unsandboxed")
-	assert.Contains(t, out, "Read paths do nothing")
+	assert.Contains(t, out, "hooks run")
+	assert.Contains(t, out, "No effect while the sandbox is off: the saved paths")
+	assert.Contains(t, out, "Docker socket: on. No effect while the sandbox is off")
+
+	// Everywhere that shows the settings says which have no effect.
+	out, err = run("project", "sandbox", "show", "s1")
+	require.NoError(t, err)
+	assert.Contains(t, out, "Added. No effect while the sandbox is off:")
+	assert.Contains(t, out, "Docker socket: on. No effect while the sandbox is off")
+	assert.Contains(t, out, "loaded in the allowed directories, as the sandbox is off (saved: ignore)")
+	assert.NotContains(t, out, "a read path names it")
+	assert.NotContains(t, out, "commands can read")
+	out, err = run("project", "show", "s1")
+	require.NoError(t, err)
+	assert.Contains(t, out, "on (no effect while the sandbox is off)")
+	out, err = run("project", "sandbox", "add", "s1", "--host", "example.com")
+	require.NoError(t, err)
+	assert.Contains(t, out, "No effect while the sandbox is off: saved for when it is on.")
+	assert.NotContains(t, out, "This applies to checkers")
+	// Auto mode turned on after the sandbox was turned off warns too.
+	out, err = run("project", "checker-mode", "s1", "auto")
+	require.NoError(t, err)
+	assert.Contains(t, out, autoUnsandboxed)
+
+	// Said once, with the socket turned on.
+	out, err = run("project", "docker-socket", "s1", "on")
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(out, "No effect while the sandbox is off"))
+	assert.Contains(t, out, "Saved for when the sandbox is on.")
+	out, err = run("project", "docker-socket", "s1", "off")
+	require.NoError(t, err)
+	assert.Contains(t, out, "in the allowed directories can reach Docker whatever this is set to")
 	_, err = run("project", "sandbox", "rm", "s1", "--read", "mod")
 	require.NoError(t, err)
 	out, err = run("project", "sandbox", "show", "s1")
@@ -125,7 +160,8 @@ func TestProjectSandboxCommands(t *testing.T) {
 	assert.Contains(t, out, "can still read these")
 	out, err = run("project", "sandbox", "repo-settings", "s1", "load")
 	require.NoError(t, err)
-	assert.Contains(t, out, "get around the sandbox")
+	assert.Contains(t, out, "loaded in the allowed directories, as the sandbox is off (saved: load)")
+	assert.Contains(t, out, "can then get around it")
 	_, err = run("project", "sandbox", "repo-settings", "s1", "maybe")
 	assert.Error(t, err)
 }

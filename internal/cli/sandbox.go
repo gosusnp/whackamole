@@ -17,8 +17,32 @@ import (
 )
 
 // sandboxAppliesNext is when a change to the sandbox takes effect.
-const sandboxAppliesNext = "This applies to checkers started or woken from now on. " +
-	"Running checkers keep their old sandbox settings until stopped and woken."
+const sandboxAppliesNext = "This applies to checkers started or woken from now on. " + keptByRunning
+
+const keptByRunning = "Running checkers keep their old sandbox settings until stopped and woken."
+
+// sandboxOffNoEffect is how every place names what applies only with the sandbox.
+const sandboxOffNoEffect = "No effect while the sandbox is off"
+
+// printAppliesNext says when a change to what only the sandbox uses takes effect.
+func printAppliesNext(out io.Writer, p *types.Project) {
+	if p.CheckerSandbox {
+		fmt.Fprintln(out, sandboxAppliesNext)
+		return
+	}
+	fmt.Fprintln(out, sandboxOffNoEffect+": saved for when it is on. "+keptByRunning)
+}
+
+// printSandboxOff says what checkers can do without the sandbox.
+func printSandboxOff(out io.Writer, p *types.Project) {
+	fmt.Fprintln(out, "In the allowed directories, checkers now run project commands unsandboxed, with whatever code is there. "+
+		"It can read credential and .env files, write files, reach any host and use Docker.")
+	fmt.Fprintln(out, "Checkers also load the repository's Claude Code settings, so its hooks run and its allow rules can approve commands. "+
+		"Their edit tools are denied only in the worktrees that exist when they start.")
+	if p.CheckerAutoMode {
+		fmt.Fprintln(out, autoUnsandboxed)
+	}
+}
 
 var projectSandboxCmd = &cobra.Command{
 	Use:   "sandbox",
@@ -28,6 +52,9 @@ default. Their commands can write in their working directory and temporary
 directories, and reach no network host but this machine's own. Your own Claude
 Code settings also apply, and can allow more. It limits mistakes and hostile
 code, but is not a security boundary.
+
+What you add, the repository settings choice and the Docker socket have no
+effect while the sandbox is off. They are kept for when it is on.
 
 What you add, and turning it off, apply in the project's allowed directories
 (see "whack project dir"). Elsewhere checkers are sandboxed with nothing added.
@@ -48,13 +75,12 @@ var projectSandboxShowCmd = &cobra.Command{
 				return err
 			}
 			fmt.Fprintf(out, "Sandbox: %s\n", onOff(p.CheckerSandbox))
-			if p.CheckerSandbox {
-				fmt.Fprintf(out, "Repository settings: %s\n", loadedOrIgnored(p.CheckerRepoSettings))
-			} else {
-				fmt.Fprintln(out, "Repository settings: loaded, as the sandbox is off")
-			}
-			if p.CheckerSandbox && p.CheckerDockerSocket {
-				if _, err := findDockerSocket(); err != nil {
+			fmt.Fprintf(out, "Repository settings: %s\n", repoSettingsState(p, p.CheckerRepoSettings))
+			if p.CheckerDockerSocket {
+				if !p.CheckerSandbox {
+					fmt.Fprint(out, "Docker socket: on. ")
+					noteDockerSocket(out, p)
+				} else if _, err := findDockerSocket(); err != nil {
 					fmt.Fprintf(out, "Docker socket: not available: %v\n", err)
 				} else {
 					fmt.Fprintln(out, "Docker socket: allowed")
@@ -62,9 +88,10 @@ var projectSandboxShowCmd = &cobra.Command{
 			}
 			if entries.Empty() {
 				fmt.Fprintln(out, "Added: nothing")
+			} else if !p.CheckerSandbox {
+				fmt.Fprintln(out, "Added. "+sandboxOffNoEffect+":")
 			}
 			printSandboxEntries(out, entries)
-			noteReadPathsInert(out, p, entries)
 			for _, e := range invalid {
 				fmt.Fprintf(out, "Not used: %s %s: %s\n", e.Kind, printableLine(e.Name), printableLine(e.Reason))
 			}
@@ -76,15 +103,21 @@ var projectSandboxShowCmd = &cobra.Command{
 				return err
 			}
 			// Last, as the list is long and the same for every project.
-			fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside or a read path names it:")
-			if !p.CheckerSandbox {
+			if p.CheckerSandbox {
+				fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside or a read path names it:")
+			} else {
+				fmt.Fprintln(out, "Blocked from reading, unless the checkout is inside:")
 				fmt.Fprintln(out, "With the sandbox off, code run by project commands can still read these.")
 			}
 			for _, name := range db.CredentialPaths {
 				fmt.Fprintf(out, "  ~/%s\n", name)
 			}
-			fmt.Fprintf(out, "Also blocked: %s under ~ or the checkout (commands can read %s).\n",
-				strings.Join(db.EnvFiles, ", "), envExample)
+			// Only the sandbox re-opens the example file.
+			except := ""
+			if p.CheckerSandbox {
+				except = fmt.Sprintf(" (commands can read %s)", envExample)
+			}
+			fmt.Fprintf(out, "Also blocked: %s under ~ or the checkout%s.\n", strings.Join(db.EnvFiles, ", "), except)
 			return nil
 		})
 	},
@@ -109,12 +142,18 @@ func sandboxSwitchCmd(on bool) *cobra.Command {
 				out := cmd.OutOrStdout()
 				fmt.Fprintf(out, "Sandbox of %s checkers: %s\n", p.Key, onOff(on))
 				if !on {
-					fmt.Fprintln(out, "Checkers now run project commands unsandboxed, with whatever code is there.")
+					printSandboxOff(out, p)
 					entries, _, err := db.NewSandboxStore(database).List(p.ID)
 					if err != nil {
 						return err
 					}
-					noteReadPathsInert(out, p, entries)
+					if !entries.Empty() {
+						fmt.Fprintln(out, sandboxOffNoEffect+": the saved paths, hosts and variables.")
+					}
+					if p.CheckerDockerSocket {
+						fmt.Fprint(out, "Docker socket: on. ")
+						noteDockerSocket(out, p)
+					}
 				} else if err := checkSandbox(); err != nil {
 					fmt.Fprintf(out, "Checkers will not start on this machine: %v\n", err)
 				}
@@ -153,11 +192,11 @@ sandbox and change what it allows.`,
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "Repository settings for %s checkers: %s\n", p.Key, loadedOrIgnored(load))
+			fmt.Fprintf(out, "Repository settings for %s checkers: %s\n", p.Key, repoSettingsState(p, load))
 			if load {
-				fmt.Fprintln(out, "A repository can now get around the sandbox. Do this only for code you trust.")
+				fmt.Fprintln(out, "With the sandbox on, a repository can then get around it. Do this only for code you trust.")
 			}
-			fmt.Fprintln(out, sandboxAppliesNext)
+			printAppliesNext(out, p)
 			if !load {
 				return nil
 			}
@@ -178,7 +217,8 @@ the network, through Docker. Checkers are denied the docker command, which does
 not limit that code.
 
 macOS only. It applies in the project's allowed directories, to checkers started
-or woken afterwards.`,
+or woken afterwards. It has no effect while the sandbox is off, which already
+lets checkers' commands reach Docker.`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 && args[1] != "on" && args[1] != "off" {
@@ -189,6 +229,7 @@ or woken afterwards.`,
 			if len(args) == 1 {
 				fmt.Fprintf(out, "Docker socket for %s checkers: %s\n", p.Key, onOff(p.CheckerDockerSocket))
 				if !p.CheckerDockerSocket {
+					noteDockerReachable(out, p)
 					return nil
 				}
 				noteDockerSocket(out, p)
@@ -203,15 +244,24 @@ or woken afterwards.`,
 			fmt.Fprintf(out, "Docker socket for %s checkers: %s\n", p.Key, onOff(on))
 			if !on {
 				fmt.Fprintln(out, "Running checkers keep the Docker socket until stopped and woken.")
+				noteDockerReachable(out, p)
 				return nil
 			}
 			warnDockerSocket(out, p)
 			noteDockerSocket(out, p)
-			fmt.Fprintln(out, sandboxAppliesNext)
+			// The note above already says it has no effect.
+			if p.CheckerSandbox {
+				fmt.Fprintln(out, sandboxAppliesNext)
+			} else {
+				fmt.Fprintln(out, "Saved for when the sandbox is on. "+keptByRunning)
+			}
 			return noteNoSandboxDirectory(out, database, p)
 		})
 	},
 }
+
+// autoUnsandboxed is said when a project has auto mode and no sandbox.
+const autoUnsandboxed = "With auto mode on, only Claude Code's classifier stands between a misled checker and your account."
 
 // autoWithDockerSocket is said when a project has both.
 const autoWithDockerSocket = "With auto mode on too, only Claude Code's classifier stands between a misled checker and your account."
@@ -234,10 +284,18 @@ func warnDockerSocket(out io.Writer, p *types.Project) {
 	}
 }
 
+// noteDockerReachable says that turning the socket off keeps nothing from Docker
+// while the sandbox is off.
+func noteDockerReachable(out io.Writer, p *types.Project) {
+	if !p.CheckerSandbox {
+		fmt.Fprintln(out, "The sandbox is off, so checkers' commands in the allowed directories can reach Docker whatever this is set to.")
+	}
+}
+
 // noteDockerSocket says why the socket, turned on, has no effect.
 func noteDockerSocket(out io.Writer, p *types.Project) {
 	if !p.CheckerSandbox {
-		fmt.Fprintln(out, "No effect while the sandbox is off, which already lets checkers' commands reach Docker.")
+		fmt.Fprintln(out, sandboxOffNoEffect+", which already lets checkers' commands in the allowed directories reach Docker.")
 	} else if _, err := findDockerSocket(); err != nil {
 		fmt.Fprintf(out, "Checkers get no Docker access: %v\n", err)
 	}
@@ -248,9 +306,11 @@ var projectSandboxAddCmd = &cobra.Command{
 	Short: "Let sandboxed checkers read a path, write a directory, reach a host or get a variable",
 	Long: `Add to what a project's sandboxed checkers can do.
 
-Checkers read a read path, a file or directory, without asking. It does nothing
-while the sandbox is off, and does not limit what else they can read. Their Read
-tool can then also read files there that your own sandbox denyRead protects.
+Nothing added has any effect while the sandbox is off.
+
+Checkers read a read path, a file or directory, without asking. It does not limit
+what else they can read. Their Read tool can then also read files there that your
+own sandbox denyRead protects.
 
 Blocked files (see "whack project sandbox show") stay blocked, unless a read
 path names the blocked path itself, such as ~/.npmrc or ~/.aws. A .env file
@@ -273,9 +333,8 @@ command naming the file, are still refused.`,
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Added to the sandbox of %s:\n", p.Key)
 			printSandboxEntries(out, added)
-			noteReadPathsInert(out, p, added)
 			printSandboxWarnings(out, db.SandboxWarnings(added, getDBPath(cmd)))
-			fmt.Fprintln(out, sandboxAppliesNext)
+			printAppliesNext(out, p)
 			return noteNoSandboxDirectory(out, database, p)
 		})
 	},
@@ -298,7 +357,7 @@ var projectSandboxRmCmd = &cobra.Command{
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "Removed from the sandbox of %s:\n", p.Key)
 			printSandboxNames(out, entries)
-			fmt.Fprintln(out, sandboxAppliesNext)
+			printAppliesNext(out, p)
 			return nil
 		})
 	},
@@ -350,13 +409,6 @@ func argPath(path string) (string, error) {
 		return "", fmt.Errorf("failed to resolve %q: %w", path, err)
 	}
 	return abs, nil
-}
-
-// noteReadPathsInert says that read paths do nothing while the sandbox is off.
-func noteReadPathsInert(out io.Writer, p *types.Project, e types.SandboxEntries) {
-	if !p.CheckerSandbox && len(e.ReadPaths) > 0 {
-		fmt.Fprintln(out, "Read paths do nothing, and lift no block, while the sandbox is off.")
-	}
 }
 
 func printSandboxEntries(out io.Writer, e types.SandboxEntries) {
@@ -415,6 +467,19 @@ func onOff(on bool) string {
 		return "on"
 	}
 	return "off"
+}
+
+// repoSettingsState says whether p's checkers load the repository's settings,
+// with saved as the choice. Without the sandbox they always do.
+func repoSettingsState(p *types.Project, saved bool) string {
+	if p.CheckerSandbox {
+		return loadedOrIgnored(saved)
+	}
+	choice := "ignore"
+	if saved {
+		choice = "load"
+	}
+	return fmt.Sprintf("loaded in the allowed directories, as the sandbox is off (saved: %s)", choice)
 }
 
 func loadedOrIgnored(load bool) string {
