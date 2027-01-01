@@ -5,6 +5,87 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/gosusnp/whackamole/compare/v0.1.4...v0.2.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* sandbox checker sessions by default
+* read database from the home config and reject ./.whackamole.yaml
+* remove the local MD files and local_md_template
+* take the project from allowed directories, not ./.whackamole.yaml
+* apply project commands and auto mode only in allowed directories
+* stop reading the database path from config files
+* ask the user before agents close or remove tasks
+* keep whack ui off the network and reject cross-site requests
+* stop reading DATABASE and PROJECT env vars, reject missing MCP arguments, and keep config on load failure
+
+### Features
+
+* add an All projects tab to the web UI ([7657022](https://github.com/gosusnp/whackamole/commit/7657022962c2af0b24a8093491dbcb443536d1b3))
+* add architect crew role ([5178a9e](https://github.com/gosusnp/whackamole/commit/5178a9e0f206fdd10fe2b2b05cd2c81689b15957))
+* add per-project commands for crew agents ([afbcc43](https://github.com/gosusnp/whackamole/commit/afbcc43f86b967230cdac6198f411bae3f8c1e08))
+* add prompt crew role ([9f73139](https://github.com/gosusnp/whackamole/commit/9f731394d4df9fa6439aab6beffa77039c6a44cd))
+* add review findings for coder and reviewer agents ([0ff4781](https://github.com/gosusnp/whackamole/commit/0ff4781a915960842089767f8e2801756de97e2d))
+* add security crew role ([13990c5](https://github.com/gosusnp/whackamole/commit/13990c53313088d288c8336901e258d53022194c))
+* add ux crew role and per-role crew rules ([16075db](https://github.com/gosusnp/whackamole/commit/16075db9501e6467f6c5567768126562d5b1ba61))
+* add whack mcp install-claude-code ([0882c6e](https://github.com/gosusnp/whackamole/commit/0882c6eb1dce8d6fc33ccb77e735c409e713bfc7))
+* apply project commands and auto mode only in allowed directories ([61599f5](https://github.com/gosusnp/whackamole/commit/61599f589acb0256a397bf52ca8decf7a8faca51))
+* ask the user before agents close or remove tasks ([92c9b70](https://github.com/gosusnp/whackamole/commit/92c9b70795828f1785f4525815658947b63ad53d))
+* block checkers from reading credential and .env files ([66bb670](https://github.com/gosusnp/whackamole/commit/66bb6701772da41b2d91f751890aa5a34573e603))
+* bring in a reviewer with the open_crew tool ([0ce19d7](https://github.com/gosusnp/whackamole/commit/0ce19d7bae3d041ea7fb3b89718eca2257a5f9f0))
+* deny agents the whack CLI ([04b9ecc](https://github.com/gosusnp/whackamole/commit/04b9ecc074c786506896e8e80410f7f30655cc9b))
+* escape control characters when text is saved ([5dec44f](https://github.com/gosusnp/whackamole/commit/5dec44f5527b59d2b07c64de3c3b40b41e86b740))
+* give crew sessions rules for their role ([7270a8e](https://github.com/gosusnp/whackamole/commit/7270a8e5078a399dc70c071e5ff21150e1e9a45b))
+* hold crew agents to short, needed docs and prompt text ([f82922a](https://github.com/gosusnp/whackamole/commit/f82922a0fe52b9ae81d9f8c241aef504468d2e89))
+* improve agent permission setup ([d2ce5f5](https://github.com/gosusnp/whackamole/commit/d2ce5f5796a4504ea1069bcbde52933b08be5085))
+* let checkers read listed paths without asking ([5a1c6b1](https://github.com/gosusnp/whackamole/commit/5a1c6b1b58617a241ee7ec68eaa3108fd44f512d))
+* let checkers use the Docker socket, as a per-project opt-in ([a0eecce](https://github.com/gosusnp/whackamole/commit/a0eeccefad7ac9f17483699c44e9d966526ed6df))
+* make it easier to start the doctor ([e1ae26b](https://github.com/gosusnp/whackamole/commit/e1ae26b977bbcd7e916c40dd712f286de0fae395))
+* read database from the home config and reject ./.whackamole.yaml ([8ed6f71](https://github.com/gosusnp/whackamole/commit/8ed6f71434674261bf941db8f04dce07f6c6c663))
+* reduce checker permission prompts, with opt-in auto mode ([afc21f2](https://github.com/gosusnp/whackamole/commit/afc21f2a288de70fc574d755fd53054de9b09497))
+* refuse agents moving a task to review with unclosed findings ([4e6e89c](https://github.com/gosusnp/whackamole/commit/4e6e89c8bd0a31bb7e49c99b426333f1de298545))
+* register crew sessions and enforce finding ownership ([1e05c3f](https://github.com/gosusnp/whackamole/commit/1e05c3ffea7104915095833fad4e6434c5e3db1b))
+* remove the local MD files and local_md_template ([8c024a0](https://github.com/gosusnp/whackamole/commit/8c024a0bfd19b2df2530180ab49554e81d49c7db))
+* review and improve prompts ([39552e0](https://github.com/gosusnp/whackamole/commit/39552e0bc0021e48c8800d87f5ec8d1b2ca6d3d9))
+* rework limits to reduce prompts ([07b5d5b](https://github.com/gosusnp/whackamole/commit/07b5d5b25d99079709d06006b2f35ccfa09f2a17))
+* sandbox checker sessions by default ([98fac51](https://github.com/gosusnp/whackamole/commit/98fac5167476c65ed41379f37ec9f4efa90378e2))
+* setup tool permissions when opening an agent ([9064744](https://github.com/gosusnp/whackamole/commit/9064744cf2950188e1687178f73f4d914f7beb47))
+* show a task's plan and crew status ([86971fc](https://github.com/gosusnp/whackamole/commit/86971fc1d034f525a9346e76feaf6ee58d3bc940))
+* show which checker settings need the sandbox ([4a7c38a](https://github.com/gosusnp/whackamole/commit/4a7c38a4c8a9686eb1fb66b275510ab433b00c33))
+* stop reading the database path from config files ([de71c38](https://github.com/gosusnp/whackamole/commit/de71c38e76e870f98829595fa090ec8058d10031))
+* take the project from allowed directories, not ./.whackamole.yaml ([0186262](https://github.com/gosusnp/whackamole/commit/0186262fdd468465d94980c32b07f57c1f4d976c))
+* **ui:** remember project task filters ([17c2dd8](https://github.com/gosusnp/whackamole/commit/17c2dd8ad5458bbeac26384cb497dd896bd95893))
+* **ui:** show findings for a task ([637fa9d](https://github.com/gosusnp/whackamole/commit/637fa9d575afa20c2c182052e8478fa8d5349321))
+
+
+### Bug Fixes
+
+* fail without a home directory instead of using ./whackamole.db ([73c31d3](https://github.com/gosusnp/whackamole/commit/73c31d3d83e9e01c529a39d0d71b558c7986ee49))
+* give agents the current names of crew sessions ([2f114d5](https://github.com/gosusnp/whackamole/commit/2f114d5334c036c5d2a156e39e1614570231358a))
+* harden CLI output, database permissions, web UI and checker git rules ([d8224ce](https://github.com/gosusnp/whackamole/commit/d8224ce4a9758f8bddf7083e1e54e8059ca2d1a1))
+* keep a checker's role when open_crew wakes or replaces it ([d6a5657](https://github.com/gosusnp/whackamole/commit/d6a5657f8b27ca202d8b0c01004330ddff224bc2))
+* keep parallel changes in task update, fix task show order, and drop dead code ([5c77b15](https://github.com/gosusnp/whackamole/commit/5c77b15d70bb325b6d99363fba8d4da35406e6bd))
+* keep the doctor's checkers from stalling ([c62a3d5](https://github.com/gosusnp/whackamole/commit/c62a3d53d1a5360c7f4fb5fe4e872d3cbc4fe86a))
+* keep the task plan accurate ([31be5e4](https://github.com/gosusnp/whackamole/commit/31be5e4c8db7d178dbd7db86a1cbae8dff83a6f5))
+* keep whack ui off the network and reject cross-site requests ([4822e2c](https://github.com/gosusnp/whackamole/commit/4822e2c59dec4a584eb7c6b2a692ef2743f69658))
+* let a moved conversation take back its coder or doctor role ([e56403b](https://github.com/gosusnp/whackamole/commit/e56403b7ccf07cf92c3a3a60353e722998dd274c))
+* reduce permission prompts for crew checkers ([bffab36](https://github.com/gosusnp/whackamole/commit/bffab36d76aae33e8a19038f12efbb061e141408))
+* require Go 1.26.12 and scan for vulnerabilities in CI ([f56c1f9](https://github.com/gosusnp/whackamole/commit/f56c1f9843906166424a384e29ea90a8b16e4a64))
+* show an error when a task edit fails in the web UI ([18d8721](https://github.com/gosusnp/whackamole/commit/18d87214a77d2baf53a657350a83cea3acd45c0d))
+* skip built UI files in the licence header targets ([250d32a](https://github.com/gosusnp/whackamole/commit/250d32a36be467202f5c7211bcc135cae116b01c))
+* steer crew checkers away from commands that prompt ([2d7e7d1](https://github.com/gosusnp/whackamole/commit/2d7e7d10009f7c6f07255e80eec2380ef95a0292))
+* stop checker sessions from taking roles on other tasks ([06f4619](https://github.com/gosusnp/whackamole/commit/06f461980b0d8f25e5625b38f45b1552c538a088))
+* stop reading DATABASE and PROJECT env vars, reject missing MCP arguments, and keep config on load failure ([411789b](https://github.com/gosusnp/whackamole/commit/411789bc541de3e595e716a08053bcb57daceeea))
+* tab badges reappear on every page refresh ([40260a1](https://github.com/gosusnp/whackamole/commit/40260a139aaac62d4d3c757b2f151d4daa62c888))
+* **test:** keep tests off the real database ([801e64a](https://github.com/gosusnp/whackamole/commit/801e64a779eed6713c1a02dce10d6a7fbcc8b8e1))
+* **ui:** make small text and the game stats render at their size ([f684b4b](https://github.com/gosusnp/whackamole/commit/f684b4b8cbb41b9db9fc542c0d967130854ac176))
+* **ui:** retry a failed sessions or findings fetch ([fc6ccff](https://github.com/gosusnp/whackamole/commit/fc6ccff59292c7f1b56a72274d0ca7b5f47bbede))
+* **ui:** run pending deletes on leave, stop missing changes, clean up the API ([ef36bda](https://github.com/gosusnp/whackamole/commit/ef36bda38477bb0d6e5c40e7fca7cc9119b1a605))
+* **ui:** stop agent-written Markdown from loading remote content ([20276f0](https://github.com/gosusnp/whackamole/commit/20276f0f02c399073d8c8ff65b7fefa7578753af))
+* **ui:** stop announcing new tasks that are already listed or deleted ([3969e36](https://github.com/gosusnp/whackamole/commit/3969e3660339e64dc5ce281c3538c174922301ee))
+* verify the download and install as root in install.sh ([5ab8e25](https://github.com/gosusnp/whackamole/commit/5ab8e254b7613e503882a79b11407e60d1e47472))
+
 ## [0.1.4](https://github.com/gosusnp/whackamole/compare/v0.1.3...v0.1.4) (2026-03-20)
 
 
