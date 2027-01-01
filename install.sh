@@ -35,33 +35,61 @@ URL="https://github.com/$REPO/releases/download/$TAG/$FILENAME"
 echo "Downloading $BINARY_NAME $TAG for ${OS}/${ARCH}..."
 echo "URL: $URL"
 
-# 4. Download and Extract
+# 4. Download, Verify and Extract
 # We use a temp directory to keep things clean
 TMP_DIR=$(mktemp -d)
-if ! curl -sLf "$URL" | tar -xz -C "$TMP_DIR"; then
-    echo "Error: Failed to download or extract the binary from $URL."
-    echo "Check if the version $TAG exists for ${OS}/${ARCH} on GitHub releases."
-    rm -rf "$TMP_DIR"
+trap 'rm -rf "$TMP_DIR"' EXIT
+trap 'exit 1' HUP INT TERM
+
+fail() {
+    echo "Error: $1 Nothing was installed."
     exit 1
+}
+
+# A failed install may have removed the previous binary, so this claims nothing about it.
+fail_install() {
+    echo "Error: Failed to install to $INSTALL_DIR."
+    exit 1
+}
+
+download() {
+    curl -sLf --proto '=https' --proto-redir '=https' -o "$2" "$1" || fail "Failed to download $1.${3:+ $3}"
+}
+
+ARCHIVE="$TMP_DIR/$FILENAME"
+CHECKSUMS="$TMP_DIR/checksums.txt"
+download "$URL" "$ARCHIVE" "Check if the version $TAG exists for ${OS}/${ARCH} on GitHub releases."
+download "https://github.com/$REPO/releases/download/$TAG/checksums.txt" "$CHECKSUMS"
+
+# This catches a corrupted download, not a tampered release: both files come from the same place.
+EXPECTED=$(awk -v f="$FILENAME" '$2 == f { print $1 }' "$CHECKSUMS")
+[ -n "$EXPECTED" ] || fail "No checksum for $FILENAME in checksums.txt."
+
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL=$(sha256sum "$ARCHIVE" | awk '{ print $1 }')
+elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL=$(shasum -a 256 "$ARCHIVE" | awk '{ print $1 }')
+else
+    fail "Need sha256sum or shasum to verify the download."
 fi
+
+[ "$ACTUAL" = "$EXPECTED" ] || fail "Checksum mismatch for $FILENAME."
+echo "Verified SHA-256 checksum."
+
+tar -xzf "$ARCHIVE" -C "$TMP_DIR" "$BINARY_NAME" || fail "Failed to extract '$BINARY_NAME' from $FILENAME."
 
 # 5. Move to Install Directory
 echo "Installing to $INSTALL_DIR..."
-if [ ! -f "$TMP_DIR/$BINARY_NAME" ]; then
-    echo "Error: Binary '$BINARY_NAME' not found in the extracted archive."
-    ls -R "$TMP_DIR"
-    rm -rf "$TMP_DIR"
-    exit 1
-fi
-
 if [ -w "$INSTALL_DIR" ]; then
-    mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
+    install -m 0755 "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME" || fail_install
+    # Under `sudo sh`, root can write anywhere: ask about the invoking user.
+    if [ "$(id -u)" -ne 0 ] || { [ "${SUDO_USER:-root}" != root ] && sudo -u "$SUDO_USER" test -w "$INSTALL_DIR"; }; then
+        echo "Warning: $INSTALL_DIR is writable by your user, so any process you run can replace $BINARY_NAME."
+    fi
 else
-    sudo mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
+    # Owned by root, so that the user's processes can't rewrite it.
+    sudo install -m 0755 -o root "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME" || fail_install
 fi
-
-chmod +x "$INSTALL_DIR/$BINARY_NAME"
-rm -rf "$TMP_DIR"
 
 echo "Successfully installed $BINARY_NAME!"
-$BINARY_NAME --version
+"$INSTALL_DIR/$BINARY_NAME" --version
